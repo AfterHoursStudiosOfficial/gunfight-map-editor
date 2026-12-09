@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Build and review original GunFight levels.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>GunFight Map Editor</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>GunFight</strong><span>Map Editor</span></div></div>
+    <div class="header-actions">
+      <button id="new-map" class="button">New map</button>
+      <button id="import-map" class="button">Import JSON</button>
+      <button id="save-map" class="button primary">Save draft</button>
+    </div>
+  </header>
+  <main class="workbench">
+    <aside class="sidebar" aria-label="Map library and tools">
+      <div class="section">
+        <div class="section-heading"><h2>Shared maps</h2><button class="text-button" id="connect-github">Connect</button></div>
+        <p id="repo-state" class="hint" aria-live="polite">Open the private GitHub repo to see the latest shared maps.</p>
+        <div class="repo-actions">
+          <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/tree/main/maps" target="_blank" rel="noopener noreferrer">Maps on GitHub ↗</a>
+          <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/pulls" target="_blank" rel="noopener noreferrer">Map drafts ↗</a>
+          <button class="text-button" id="disconnect-github" hidden>Disconnect</button>
+          <a class="text-button" id="latest-map" hidden target="_blank" rel="noopener noreferrer"></a>
+        </div>
+        <ul id="library" class="items"></ul>
+        <button id="load-example" class="map-choice" type="button"><span class="map-icon">◇</span><span><strong>Example floor plan</strong><small>Practice map</small></span></button>
+      </div>
+      <div class="section">
+        <div class="section-heading"><h2>Tools</h2></div>
+        <div id="tools" class="tools"></div>
+      </div>
+      <div class="section">
+        <div class="section-heading"><h2>Objects</h2><span id="object-count" class="count">0</span></div>
+        <ul id="objects" class="items object-list"></ul>
+      </div>
+      <div class="sidebar-footer">
+        <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/gunfight-map-editor" target="_blank" rel="noopener noreferrer">Edit website source ↗</a>
+        <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps#working-on-maps-with-ai" target="_blank" rel="noopener noreferrer">AI workflow ↗</a>
+      </div>
+    </aside>
+    <section class="workspace" aria-label="Map canvas">
+      <div class="canvas-header">
+        <div><p class="breadcrumb">Maps <span>/</span> Draft</p><h1 id="map-title"></h1></div>
+        <div class="header-actions canvas-actions">
+          <button id="undo" class="button compact" title="Undo">Undo</button>
+          <button id="redo" class="button compact" title="Redo">Redo</button>
+          <button id="export-map" class="button compact">Export JSON</button>
+        </div>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap">
+        <div class="canvas-corner"><span class="dot"></span> Top view</div>
+        <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top-down editable map. Tools and object controls are also available in the side panels."></svg>
+        <div class="canvas-zoom">
+          <button id="zoom-out" class="button icon" aria-label="Zoom out">−</button>
+          <button id="fit" class="button compact">Fit</button>
+          <button id="zoom-in" class="button icon" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+      <div class="canvas-footer">
+        <span id="canvas-status" role="status"></span>
+        <label><input type="checkbox" id="snap" checked> Snap to grid</label>
+      </div>
+    </section>
+    <aside class="inspector" aria-label="Map properties">
+      <div class="section">
+        <div class="section-heading"><h2>Map properties</h2></div>
+        <label class="field">Name<input id="name" maxlength="80"></label>
+        <div class="split">
+          <label class="field">Width<input id="width" type="number" min="8" max="256"></label>
+          <label class="field">Height<input id="height" type="number" min="8" max="256"></label>
+        </div>
+        <label class="field">Description<textarea id="description" rows="3" maxlength="400"></textarea></label>
+      </div>
+      <div class="section">
+        <div class="section-heading"><h2>Selection</h2></div>
+        <div id="selection"></div>
+      </div>
+      <div class="sidebar-footer"><span class="hint" id="draft-status">Draft saved in this browser</span></div>
+    </aside>
+  </main>
+  <dialog id="dialog"><form id="dialog-form"><div class="section-heading"><h2 id="dialog-title"></h2><button type="button" id="dialog-close" class="button icon" aria-label="Close">×</button></div><div id="dialog-body"></div><div id="dialog-actions" class="dialog-actions"></div></form></dialog>
+  <input type="file" id="file-input" accept=".json,application/json" hidden>
+</body>
+</html>
