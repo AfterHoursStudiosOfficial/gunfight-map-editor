@@ -236,6 +236,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     const [azimuth, polar, distance] = preset === 'start' ? view.camera.orbit : [12, 40, radius * 2.35];
     controls.target.copy(target);
     camera.position.setFromSphericalCoords(distance, THREE.MathUtils.degToRad(polar), THREE.MathUtils.degToRad(azimuth)).add(target);
+    frameCamera();
     controls.update();
     requestDraw();
     return preset;
@@ -256,6 +257,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       controls.update();
     }
     onStatus(enable ? flyHint : orbitHint);
+    frameCamera();
     requestDraw();
     return flying;
   }
@@ -357,12 +359,18 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   element.addEventListener('blur', () => { held.clear(); press = null; });
   controls.addEventListener('change', requestDraw);
 
-  const observer = new ResizeObserver(() => {
+  function frameCamera() {
     const { clientWidth: width, clientHeight: height } = element;
     if (!width || !height) return;
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    if (!flying && preset === 'overview') {
+      camera.setViewOffset(width, height, -Math.min(120, width * .1), 0, width, height);
+    } else camera.clearViewOffset();
     renderer.setSize(width, height, false);
+  }
+
+  const observer = new ResizeObserver(() => {
+    frameCamera();
     requestDraw();
   });
   observer.observe(element);

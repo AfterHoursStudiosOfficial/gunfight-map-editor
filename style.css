@@ -166,13 +166,13 @@ body:is([data-view=review], [data-view=walkthrough]) .canvas-actions :is(button,
 
 body:is([data-view=review], [data-view=walkthrough]) .sidebar {
   position: absolute;
-  display: block;
+  display: flex;
   z-index: 3;
   left: clamp(12px, 2.3vw, 32px);
   top: 145px;
   width: min(275px, 44vw);
   max-height: calc(100dvh - 186px);
-  overflow: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #687789 transparent;
@@ -185,9 +185,11 @@ body:is([data-view=review], [data-view=walkthrough]) .sidebar {
 body:is([data-view=review], [data-view=walkthrough]) .sidebar .section { padding: 13px; }
 body:is([data-view=review], [data-view=walkthrough]) .sidebar .section-heading { margin-bottom: 8px; }
 body:is([data-view=review], [data-view=walkthrough]) .sidebar .field { margin-bottom: 8px; }
-body:is([data-view=review], [data-view=walkthrough]) .sidebar-footer { padding: 10px 13px; gap: 4px; }
-body:is([data-view=review], [data-view=walkthrough]) :is(.repo-menu, #repo-state, .sidebar-footer a) { font-size: 12px; }
+body:is([data-view=review], [data-view=walkthrough]) :is(.repo-menu, #repo-state) { font-size: 12px; }
 body:is([data-view=review], [data-view=walkthrough]) .repo-menu:has(+ #load-example) { margin-bottom: 0; }
+body:is([data-view=review], [data-view=walkthrough]) .library-panel { flex-shrink: 0; }
+body:is([data-view=review], [data-view=walkthrough]) .repo-actions { max-height: 100px; overflow: auto; }
+body[data-view=review] .review-panel { overflow: auto; min-height: 0; scrollbar-width: thin; }
 
 body:is([data-view=review], [data-view=walkthrough]) .canvas-footer {
   position: absolute;
