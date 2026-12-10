@@ -679,7 +679,8 @@ remember();
 if (session || signInSite) $('connect-github').textContent = 'Sign in with GitHub';
 if (session) {
   const auth = new URL(location.href).searchParams.get('auth');
-  if (auth === 'access') $('repo-state').textContent = 'Sign in with a GitHub account that has access to GunFight-Maps.';
+  if (auth === 'access') $('repo-state').textContent = 'GitHub sign-in finished, but the app could not confirm access to GunFight-Maps.';
+  if (auth === 'verify') $('repo-state').textContent = 'GitHub sign-in finished, but the repository check failed. Try again shortly.';
   if (auth === 'retry') $('repo-state').textContent = 'GitHub sign-in did not finish. Try signing in again.';
   void session.status().then(({ connected }) => {
     if (connected) return useLibrary(session);
