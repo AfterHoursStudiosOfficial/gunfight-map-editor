@@ -1,5 +1,5 @@
 // The published landing page sends users here once GitHub sign-in is configured.
-export const signInSite = '';
+export const signInSite = 'https://gunfight-map-editor.joewels99.workers.dev';
 
 export function sessionLibrary() {
   async function request(path, options) {
