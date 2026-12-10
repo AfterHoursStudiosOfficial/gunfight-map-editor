@@ -312,6 +312,16 @@ async function boardRoute(request, url, env) {
         readJson(token, 'board/ideas.json', ref),
         gh(token, contentPath('board/lists', ref), { allowMissing: true }),
       ]);
+      // Curated ideas (pictures, edits) live on main; ideas added from the board live on the
+      // save branch. Show main's version of an idea, then any the branch adds.
+      const mainIdeas = ref === 'main' ? null : await readJson(token, 'board/ideas.json', 'main');
+      const ideaList = [];
+      const seen = new Set();
+      for (const idea of [...(mainIdeas?.data?.ideas ?? []), ...(ideas?.data?.ideas ?? [])]) {
+        if (!idea || typeof idea.id !== 'string' || seen.has(idea.id)) continue;
+        seen.add(idea.id);
+        ideaList.push(idea);
+      }
       const lists = {};
       await Promise.all((Array.isArray(dir) ? dir : []).filter((item) => item.type === 'file' && /^[A-Za-z0-9-]+\.json$/.test(item.name))
         .slice(0, 20).map(async (item) => {
@@ -319,7 +329,7 @@ async function boardRoute(request, url, env) {
           const result = await readJson(token, 'board/lists/' + item.name, ref);
           if (result && loginPattern.test(login)) lists[login] = { ...cleanList(result.data), t: Number(result.data.t) || 0, by: login };
         }));
-      return json({ me, branch: ref, catalog: catalog?.data ?? null, people: people?.data ?? {}, ideas: ideas?.data?.ideas ?? [], lists });
+      return json({ me, branch: ref, catalog: catalog?.data ?? null, people: people?.data ?? {}, ideas: ideaList, lists });
     }
     if (request.method === 'PUT' && path === '/api/board/list') {
       const body = await readBody(request);

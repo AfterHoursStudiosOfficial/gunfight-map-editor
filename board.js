@@ -51,6 +51,7 @@ function normalise(list) {
   return out;
 }
 const hasPic = (m) => !m.idea || m.image;
+const picUrl = (id, n) => `/api/board/thumb/${encodeURIComponent(id)}${n ? '-' + (n + 1) : ''}`;
 const zoneOf = (list, id) => Z.find((z) => list[z].includes(id));
 
 function tile(id, index, editable) {
@@ -239,6 +240,7 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hi
 
 function dialog(html) {
   const d = $('board-dialog');
+  d.onkeydown = null;
   d.innerHTML = html;
   d.querySelector('[data-close]')?.addEventListener('click', () => d.close());
   try { d.showModal(); } catch { d.setAttribute('open', ''); }
@@ -251,10 +253,24 @@ function openItem(id) {
     const z = zoneOf(login === data.me ? mine : normalise(data.lists[login]), id);
     return `${esc(nameOf(login))}: ${ZONES[Z.indexOf(z)][3]}`;
   }).join(' · ');
-  dialog(`<h2>${esc(m.name)}</h2><p class="hint">${WHERE[m.where] ?? ''}${m.id && !m.idea ? ' · id ' + esc(m.id.replace('old-', '')) : ''}${m.by ? ' · added by ' + esc(nameOf(m.by)) : ''}</p>
-    ${!hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="${esc(m.name)}" width="400" height="250">`}
+  const d = dialog(`<h2>${esc(m.name)}</h2><p class="hint">${WHERE[m.where] ?? ''}${m.id && !m.idea ? ' · id ' + esc(m.id.replace('old-', '')) : ''}${m.by ? ' · added by ' + esc(nameOf(m.by)) : ''}</p>
+    ${!hasPic(m) ? '' : `<div class="gal"><img src="${picUrl(id, 0)}" alt="${esc(m.name)}" width="400" height="250">${m.pics > 1 ? `<button class="gal-btn prev" type="button" data-step="-1" aria-label="Previous picture">‹</button><button class="gal-btn next" type="button" data-step="1" aria-label="Next picture">›</button><span class="gal-n">1 / ${m.pics}</span>` : ''}</div>`}
     <p><b>${m.special ? '★ ' : ''}${esc(m.fx)}</b></p>${m.blurb ? `<p>${esc(m.blurb)}</p>` : ''}<p class="hint">${where}</p>
     <div class="drow"><button class="button" data-close>Close</button></div>`);
+  if (!hasPic(m) || m.pics < 2) return;
+  let shown = 0;
+  const img = d.querySelector('.gal img');
+  const step = (by) => {
+    shown = (shown + by + m.pics) % m.pics;
+    img.src = picUrl(id, shown);
+    d.querySelector('.gal-n').textContent = `${shown + 1} / ${m.pics}`;
+  };
+  d.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.step))));
+  d.onkeydown = (event) => {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
+  };
+  for (let n = 1; n < m.pics; n++) new Image().src = picUrl(id, n);
 }
 
 function addIdea() {
@@ -383,8 +399,9 @@ window.addEventListener('pointercancel', endDrag);
 
 function buildItems() {
   items = new Map();
-  for (const m of data.catalog?.maps ?? []) items.set(m.id, { ...m, idea: false });
-  for (const idea of data.ideas ?? []) items.set(idea.id, { id: idea.id, name: idea.name, fx: idea.special, special: true, blurb: idea.blurb, by: idea.by, image: idea.image === true, where: 'idea', idea: true });
+  const count = (n, fallback) => Math.max(1, Math.min(8, Math.floor(Number(n)) || fallback));
+  for (const m of data.catalog?.maps ?? []) items.set(m.id, { ...m, pics: count(m.pics, 1), idea: false });
+  for (const idea of data.ideas ?? []) items.set(idea.id, { id: idea.id, name: idea.name, fx: idea.special, special: true, blurb: idea.blurb, by: idea.by, image: idea.image === true, pics: count(idea.pics, 1), where: 'idea', idea: true });
 }
 
 async function load() {
