@@ -6,13 +6,15 @@ const ZONES = [
   ['second', 'Secondary maps', 'The next tier, ranked the same way.', '2nd'],
   ['third', 'Third maps', 'Third tier.', '3rd'],
   ['fourth', 'Fourth maps', 'Fourth tier.', '4th'],
+  ['fifth', 'Fifth maps', 'Fifth tier.', '5th'],
   ['bulk', 'Bulk maps', 'Every other map.', 'Bulk'],
   ['ideas', 'Map ideas', 'Maps nobody has built yet: a name and the special thing. Drag one up into a tier if you want it made.', 'Ideas'],
   ['trash', 'Trash bin', 'Maps and ideas you want gone. Drag one here to reject it; drag it out to bring it back.', 'Trash'],
 ];
 const Z = ZONES.map((zone) => zone[0]);
-const TIERS = ['focus', 'second', 'third', 'fourth'];
-const POINTS = { focus: 4, second: 3, third: 2, fourth: 1 };
+const TIERS = ['focus', 'second', 'third', 'fourth', 'fifth'];
+const POINTS = { focus: 5, second: 4, third: 3, fourth: 2, fifth: 1 };
+const TOP = POINTS.second; // Primary or Secondary counts as ranked high.
 const WHERE = { menu: 'Main menu', hidden: 'Hidden', range: 'Range', retired: 'Retired', idea: 'Idea' };
 const $ = (id) => document.getElementById(id);
 const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
@@ -64,8 +66,10 @@ function tile(id, index, editable) {
   const pic = !hasPic(m) ? '' : `<img src="${picUrl(id, 0)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
   const k = Z.indexOf(zoneOf(currentList(), id));
   const home = m.idea ? 'ideas' : 'bulk';
-  const up = TIERS[k - 1] ?? (k === 4 || k === 5 ? 'fourth' : k === 6 ? home : null);
-  const down = k < 3 ? Z[k + 1] : k === 3 ? home : k === 4 || k === 5 ? 'trash' : null;
+  const last = TIERS.length - 1;
+  const z = Z[k];
+  const up = TIERS[k - 1] ?? (z === 'bulk' || z === 'ideas' ? TIERS[last] : z === 'trash' ? home : null);
+  const down = k < last ? Z[k + 1] : k === last ? home : z === 'bulk' || z === 'ideas' ? 'trash' : null;
   const label = (z) => ZONES[Z.indexOf(z)][3];
   return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(id)}" aria-label="${esc(m.name)}">
     <div class="ph">${pic}<span class="rank">${index + 1}</span><span class="nm">${esc(m.name)}</span>${editable ? `<button class="grip" aria-label="Drag ${esc(m.name)}" tabindex="-1">⠿</button>` : ''}</div>
@@ -116,7 +120,7 @@ function renderCompare() {
     const tiers = people.map((login) => zoneOf(lists[login], id));
     const pts = tiers.map((z) => POINTS[z] ?? 0);
     const sum = pts.reduce((a, b) => a + b, 0);
-    return { id, tiers, pts, sum, heat: people.length ? sum / (4 * people.length) : 0, spread: Math.max(...pts) - Math.min(...pts) };
+    return { id, tiers, pts, sum, heat: people.length ? sum / (POINTS.focus * people.length) : 0, spread: Math.max(...pts) - Math.min(...pts) };
   }).sort((a, b) => b.sum - a.sum || a.spread - b.spread || items.get(a.id).name.localeCompare(items.get(b.id).name));
   const color = (h) => h === 0 ? '#26343a' : h < .3 ? '#3d6b4a' : h < .55 ? '#c4ed83' : h < .8 ? '#ffd36b' : '#ff7a59';
   const card = (r) => {
@@ -124,13 +128,13 @@ function renderCompare() {
     return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
       <div class="heatbar"></div><div class="ph">${!hasPic(m) ? '' : `<img src="${picUrl(r.id, 0)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
       <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</span></div>
-      <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}${z === 'trash' ? ' trash' : ''}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
+      <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? POINTS.focus + 1 - POINTS[z] : 0}${z === 'trash' ? ' trash' : ''}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
       ${people.length > 1 && r.spread >= 3 ? '<div class="split">Big split</div>' : ''}</div>`;
   };
   const groups = [
-    ['You all rank these high', 'Everyone put it in Primary or Secondary.', rows.filter((r) => people.length > 1 && r.pts.every((p) => p >= 3))],
-    ['Split opinions', 'One of you rates it much higher than the other.', rows.filter((r) => people.length > 1 && r.spread >= 2 && !r.pts.every((p) => p >= 3))],
-    ['Everything else, hottest first', '', rows.filter((r) => !(people.length > 1 && (r.pts.every((p) => p >= 3) || r.spread >= 2)))],
+    ['You all rank these high', 'Everyone put it in Primary or Secondary.', rows.filter((r) => people.length > 1 && r.pts.every((p) => p >= TOP))],
+    ['Split opinions', 'One of you rates it much higher than the other.', rows.filter((r) => people.length > 1 && r.spread >= 2 && !r.pts.every((p) => p >= TOP))],
+    ['Everything else, hottest first', '', rows.filter((r) => !(people.length > 1 && (r.pts.every((p) => p >= TOP) || r.spread >= 2)))],
   ];
   $('compare').innerHTML = `<div class="compare-head"><span class="legend">Cold <i></i> Hot</span><span class="legend">${people.map((p) => esc(nameOf(p))).join(' vs ') || 'No lists yet'}</span></div>` +
     groups.filter((g) => g[2].length).map(([title, note, list]) => `<section class="compare-group heat"><h2>${title} <span class="count">(${list.length})</span></h2>${note ? `<p>${note}</p>` : ''}<div class="grid">${list.map(card).join('')}</div></section>`).join('');
