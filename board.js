@@ -50,16 +50,17 @@ function normalise(list) {
   for (const id of [...out.ideas]) if (!items.get(id).idea) { out.ideas.splice(out.ideas.indexOf(id), 1); out.bulk.push(id); }
   return out;
 }
+const hasPic = (m) => !m.idea || m.image;
 const zoneOf = (list, id) => Z.find((z) => list[z].includes(id));
 
 function tile(id, index, editable) {
   const m = items.get(id);
-  const pic = m.idea ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
+  const pic = !hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
   const k = Z.indexOf(zoneOf(currentList(), id));
   const up = TIERS[k - 1] ?? (k === 4 || k === 5 ? 'fourth' : null);
   const down = k < 3 ? Z[k + 1] : k === 3 ? (m.idea ? 'ideas' : 'bulk') : null;
   const label = (z) => ZONES[Z.indexOf(z)][3];
-  return `<div class="tile${m.idea ? ' idea' : ''}" tabindex="0" data-id="${esc(id)}" aria-label="${esc(m.name)}">
+  return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(id)}" aria-label="${esc(m.name)}">
     <div class="ph">${pic}<span class="rank">${index + 1}</span><span class="nm">${esc(m.name)}</span>${editable ? `<button class="grip" aria-label="Drag ${esc(m.name)}" tabindex="-1">⠿</button>` : ''}</div>
     <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b aria-hidden="true">★</b> ' : ''}${esc(m.fx)}</span></div>
     <div class="meta"><span class="chip">${WHERE[m.where] ?? ''}</span>${editable ? `<span class="mv">
@@ -113,8 +114,8 @@ function renderCompare() {
   const color = (h) => h === 0 ? '#26343a' : h < .3 ? '#3d6b4a' : h < .55 ? '#c4ed83' : h < .8 ? '#ffd36b' : '#ff7a59';
   const card = (r) => {
     const m = items.get(r.id);
-    return `<div class="tile${m.idea ? ' idea' : ''}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
-      <div class="heatbar"></div><div class="ph">${m.idea ? '' : `<img src="/api/board/thumb/${esc(r.id)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
+    return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
+      <div class="heatbar"></div><div class="ph">${!hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(r.id)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
       <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</span></div>
       <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
       ${people.length > 1 && r.spread >= 3 ? '<div class="split">Big split</div>' : ''}</div>`;
@@ -251,7 +252,7 @@ function openItem(id) {
     return `${esc(nameOf(login))}: ${ZONES[Z.indexOf(z)][3]}`;
   }).join(' · ');
   dialog(`<h2>${esc(m.name)}</h2><p class="hint">${WHERE[m.where] ?? ''}${m.id && !m.idea ? ' · id ' + esc(m.id.replace('old-', '')) : ''}${m.by ? ' · added by ' + esc(nameOf(m.by)) : ''}</p>
-    ${m.idea ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="${esc(m.name)}" width="400" height="250">`}
+    ${!hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="${esc(m.name)}" width="400" height="250">`}
     <p><b>${m.special ? '★ ' : ''}${esc(m.fx)}</b></p>${m.blurb ? `<p>${esc(m.blurb)}</p>` : ''}<p class="hint">${where}</p>
     <div class="drow"><button class="button" data-close>Close</button></div>`);
 }
@@ -383,7 +384,7 @@ window.addEventListener('pointercancel', endDrag);
 function buildItems() {
   items = new Map();
   for (const m of data.catalog?.maps ?? []) items.set(m.id, { ...m, idea: false });
-  for (const idea of data.ideas ?? []) items.set(idea.id, { id: idea.id, name: idea.name, fx: idea.special, special: true, blurb: idea.blurb, by: idea.by, where: 'idea', idea: true });
+  for (const idea of data.ideas ?? []) items.set(idea.id, { id: idea.id, name: idea.name, fx: idea.special, special: true, blurb: idea.blurb, by: idea.by, image: idea.image === true, where: 'idea', idea: true });
 }
 
 async function load() {
