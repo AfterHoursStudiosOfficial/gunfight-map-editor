@@ -248,6 +248,14 @@ document.addEventListener('focusout', (event) => { if (event.target.matches?.('[
 addEventListener('scroll', hideTip, { passive: true });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideTip(); });
 
+// A click on the dimmed backdrop (outside the box) closes the pop-up, like Close does.
+$('board-dialog').addEventListener('click', (event) => {
+  const d = event.currentTarget;
+  if (event.target !== d) return;
+  const r = d.getBoundingClientRect();
+  if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) d.close();
+});
+
 function dialog(html) {
   const d = $('board-dialog');
   d.onkeydown = null;
