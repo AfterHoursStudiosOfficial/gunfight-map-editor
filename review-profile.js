@@ -62,6 +62,7 @@ const deepSixLighting = {
 
 export function reviewLighting(profile) {
   if (profile === 'deep-six') return deepSixLighting;
+  if (profile === 'faceoff') return {studio: ['Richer color'], original: ['Original color'], low: ['Low light']};
   if (profile === 'crown') return {
     studio: ['Source preview', '#e6e8dc', '#6e6a5c', '#ffe8c8', 1],
     inspection: ['Bright inspection', '#ecf4ed', '#828570', '#fff2dc', 1.25],
