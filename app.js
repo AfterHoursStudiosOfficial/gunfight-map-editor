@@ -21,6 +21,9 @@ let formAction;
 let connectedLibrary = null;
 let access = null;
 let refreshInFlight = false;
+let mapChoices = [];
+let mapLoad = 0;
+let manualLoad = null;
 const requestedMap = new URL(location.href).searchParams.get('map');
 
 try {
@@ -75,7 +78,9 @@ function remember() {
 
 function openMap(newMap, source = null) {
   if (edited && !window.confirm('Replace the current browser draft? Export it first if you need to keep a copy.')) return false;
-  map = validateMap(newMap);
+  const validated = validateMap(newMap);
+  mapLoad += 1;
+  map = validated;
   origin = source;
   edited = false;
   selectedId = null;
@@ -203,6 +208,8 @@ function field(label, value, type, change) {
 
 function render() {
   $('map-title').textContent = map.name;
+  $('map-source').textContent = origin?.ref?.startsWith('map-draft/') ? 'Working draft' : origin ? 'Shared map' : 'Local draft';
+  $('map-select').value = mapChoices.some((choice) => choice.file === origin?.file) ? origin.file : '';
   $('name').value = map.name;
   $('width').value = map.width;
   $('height').value = map.height;
@@ -380,20 +387,23 @@ async function refreshRepo() {
   try {
     const items = await currentLibrary.list(signal);
     if (signal.aborted) return;
-    $('repo-state').textContent = items.length ? 'Updates every 25 seconds while open.' : 'No map files on the shared branch yet.';
-    $('library').replaceChildren(...items.map((item) => {
-      const li = element('li');
-      li.append(button(item.name.replace(/\.map\.json$/, '').replaceAll('-', ' '), () => {
-        void loadSharedMap(item.name);
-      }, 'map-choice'));
-      return li;
-    }));
-    const current = items.find((item) => item.name === origin?.file);
-    if (!current || !origin?.sha || current.sha === origin.sha) return;
+    $('repo-state').textContent = items.length ? 'Checks GitHub every 25 seconds while open.' : 'No shared maps or drafts yet.';
+    mapChoices = items;
+    const select = $('map-select');
+    const choices = [new Option(items.length ? 'Choose a map' : 'No maps available', '')];
+    for (const item of items) {
+      const label = item.file.replace(/\.map\.json$/, '').replaceAll('-', ' ');
+      choices.push(new Option(label + (item.ref === 'main' ? '' : ' (working draft)'), item.file));
+    }
+    select.replaceChildren(...choices);
+    select.disabled = !items.length;
+    select.value = items.some((choice) => choice.file === origin?.file) ? origin.file : '';
+    const current = items.find((item) => item.file === origin?.file);
+    if (!current || ((origin.ref ?? 'main') === current.ref && (origin.revision ?? origin.sha) === current.revision)) return;
     if (edited || gesture) {
       $('repo-state').textContent = 'New GitHub revision available. Your draft is still open.';
     } else {
-      await loadSharedMap(current.name, true);
+      await loadSharedMap(current, true);
     }
   } catch (error) {
     if (!signal.aborted) $('repo-state').textContent = error.message;
@@ -402,25 +412,39 @@ async function refreshRepo() {
   }
 }
 
-async function loadSharedMap(file, quiet = false) {
+async function loadSharedMap(choice, quiet = false) {
+  if (quiet && manualLoad !== null) return;
+  const currentLoad = ++mapLoad;
+  if (!quiet) manualLoad = currentLoad;
   try {
     if (!connectedLibrary) return;
     const signal = access.signal;
-    const { map: incoming, sha } = await connectedLibrary.load(file, signal);
-    if (signal.aborted || (quiet && (edited || gesture || origin?.file !== file))) return;
-    if (openMap(incoming, { file, sha }) && quiet) setStatus('Loaded the latest GitHub revision.');
+    const { map: incoming, revision } = await connectedLibrary.load(choice, signal);
+    if (signal.aborted || currentLoad !== mapLoad || (quiet && (edited || gesture || origin?.file !== choice.file))) return;
+    if (openMap(incoming, { file: choice.file, ref: choice.ref, revision })) {
+      const latest = $('latest-map');
+      latest.textContent = 'View current map on GitHub ↗';
+      latest.href = fileUrl(choice.file, choice.ref);
+      latest.hidden = false;
+      if (quiet) setStatus('Loaded the latest GitHub revision.');
+    }
   } catch (error) {
-    if (error.name !== 'AbortError') setStatus(error.message);
+    if (currentLoad === mapLoad && error.name !== 'AbortError') setStatus(error.message);
+  } finally {
+    if (manualLoad === currentLoad) manualLoad = null;
+    if (manualLoad === null) $('map-select').value = mapChoices.some((item) => item.file === origin?.file) ? origin.file : '';
   }
 }
 
 function disconnectGithub() {
   access?.abort();
   connectedLibrary = null;
+  mapChoices = [];
   $('connect-github').textContent = 'Connect';
   $('disconnect-github').hidden = true;
   $('repo-state').textContent = 'Open the private GitHub repo to see the latest shared maps.';
-  $('library').replaceChildren();
+  $('map-select').replaceChildren(new Option('Connect to load maps', ''));
+  $('map-select').disabled = true;
 }
 
 function connectGithub() {
@@ -458,7 +482,8 @@ function connectGithub() {
     $('disconnect-github').hidden = false;
     dialog.close();
     await refreshRepo();
-    if (isMapFilename(requestedMap ?? '') && !edited && !origin?.file) await loadSharedMap(requestedMap);
+    const requested = mapChoices.find((item) => item.file === requestedMap);
+    if (requested && !edited && origin?.file !== requestedMap) await loadSharedMap(requested);
   });
 }
 
@@ -469,9 +494,9 @@ function saveMap() {
     try { await navigator.clipboard.writeText(serialize(map)); copy.textContent = 'Copied'; }
     catch { dialogError(new Error('Clipboard access is unavailable. Use Export JSON instead.')); }
   });
-  const address = origin?.file ? repo + '/edit/main/maps/' + encodeURIComponent(filename) : repo + '/new/main?filename=maps/' + encodeURIComponent(filename);
+  const address = origin?.file ? fileUrl(filename, origin.ref, 'edit') : repo + '/new/main?filename=maps/' + encodeURIComponent(filename);
   showDialog('Save map draft', [
-    element('p', 'Your draft is saved in this browser. Copy the JSON, open GitHub, paste it into the file, then commit on a new branch.'),
+    element('p', 'Your draft is saved in this browser. Copy the JSON and open GitHub to save it to the map’s working branch.'),
     element('p', 'maps/' + filename, 'hint'),
   ], [copy, button('Export JSON', exportMap), link('Open GitHub ↗', address, 'button primary')]);
 }
@@ -484,6 +509,10 @@ $('save-map').addEventListener('click', saveMap);
 $('export-map').addEventListener('click', exportMap);
 $('connect-github').addEventListener('click', connectGithub);
 $('disconnect-github').addEventListener('click', disconnectGithub);
+$('map-select').addEventListener('change', (event) => {
+  const choice = mapChoices.find((item) => item.file === event.target.value);
+  if (choice) void loadSharedMap(choice);
+});
 $('undo').addEventListener('click', () => goHistory(previous, next));
 $('redo').addEventListener('click', () => goHistory(next, previous));
 $('fit').addEventListener('click', fit);

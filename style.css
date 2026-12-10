@@ -67,7 +67,9 @@ a{color:inherit}
 input[type=checkbox]{accent-color:var(--accent)}
 .field{display:grid;gap:6px;margin:0 0 11px;color:var(--muted);font-size:14px}
 .field:last-child{margin-bottom:0}
-.field input,.field textarea{width:100%;min-width:0;background:#101619;color:var(--text);border:1px solid #39464b;border-radius:6px;padding:6px 8px}
+.field input,.field textarea,.field select{font:inherit;width:100%;min-width:0;background:#101619;color:var(--text);border:1px solid #39464b;border-radius:6px;padding:6px 8px}
+.field select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.field select:disabled{color:var(--muted)}
 .field textarea{resize:vertical}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .split .field{margin-bottom:11px}

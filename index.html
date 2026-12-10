@@ -23,6 +23,7 @@
     <aside class="sidebar" aria-label="Map library and tools">
       <div class="section">
         <div class="section-heading"><h2>Shared maps</h2><button class="text-button" id="connect-github">Connect</button></div>
+        <label class="field">Map<select id="map-select" disabled><option value="">Connect to load maps</option></select></label>
         <p id="repo-state" class="hint" aria-live="polite">Open the private GitHub repo to see the latest shared maps.</p>
         <div class="repo-actions">
           <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/tree/main/maps" target="_blank" rel="noopener noreferrer">Maps on GitHub ↗</a>
@@ -30,7 +31,6 @@
           <button class="text-button" id="disconnect-github" hidden>Disconnect</button>
           <a class="text-button" id="latest-map" hidden target="_blank" rel="noopener noreferrer"></a>
         </div>
-        <ul id="library" class="items"></ul>
         <button id="load-example" class="map-choice" type="button"><span class="map-icon">◇</span><span><strong>Example floor plan</strong><small>Practice map</small></span></button>
       </div>
       <div class="section">
@@ -48,7 +48,7 @@
     </aside>
     <section class="workspace" aria-label="Map canvas">
       <div class="canvas-header">
-        <div><p class="breadcrumb">Maps <span>/</span> Draft</p><h1 id="map-title"></h1></div>
+        <div><p class="breadcrumb">Maps <span>/</span> <span id="map-source">Local draft</span></p><h1 id="map-title"></h1></div>
         <div class="header-actions canvas-actions">
           <button id="undo" class="button compact" title="Undo">Undo</button>
           <button id="redo" class="button compact" title="Redo">Redo</button>
