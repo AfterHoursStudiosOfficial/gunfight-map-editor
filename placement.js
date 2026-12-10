@@ -31,7 +31,7 @@ for (const [key, title, step] of transforms) {
   fields.set(key, inputs);
 }
 
-let renderer, camera, controls, scene, outline, model, selected, picker;
+let renderer, camera, controls, scene, outline, model, selected, picker, gameFog;
 let original, documentGLTF, storageKey, pointerStart, nextLoad = 0, dirty = false;
 const parts = new Map();
 const owners = new WeakMap();
@@ -39,6 +39,12 @@ const history = [];
 
 function draw() {
   if (!renderer) return;
+  if (gameFog && scene.fog) {
+    // Orbit cameras can sit far outside the playable area; measure the haze from near the target.
+    const orbitOffset = Math.max(0,camera.position.distanceTo(controls.target)-35);
+    scene.fog.near = gameFog.near+orbitOffset;
+    scene.fog.far = gameFog.far+orbitOffset;
+  }
   if (selected) outline.box.setFromObject(selected.object);
   renderer.render(scene, camera);
 }
@@ -178,6 +184,11 @@ async function openModel(blob, label) {
   if (model) { scene.remove(model); disposeModel(model); }
   selected = null;
   model = parsed.scene;
+  const fog = layout?.fog;
+  gameFog = fog && Number.isInteger(fog.color) && Number.isFinite(fog.near) && Number.isFinite(fog.far) &&
+    fog.near>=0 && fog.far>fog.near ? fog : null;
+  scene.fog = gameFog ? new THREE.Fog(gameFog.color,gameFog.near,gameFog.far) : null;
+  scene.background.set(gameFog?.color ?? 0x889b9c);
   original = blob;
   documentGLTF = gltf;
   storageKey = key;
