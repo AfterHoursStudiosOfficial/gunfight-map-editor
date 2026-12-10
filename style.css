@@ -217,7 +217,12 @@ body:is([data-view=review], [data-view=walkthrough]) .canvas-footer {
   color: var(--muted);
   font-size: 12px;
   pointer-events: none;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.48;
 }
+
+.review-map-options { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--overlay-border); }
 
 body[data-view=walkthrough] .canvas-wrap { top: 62px; }
 body[data-view=walkthrough] .canvas-header { justify-content: flex-end; }

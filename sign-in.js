@@ -26,6 +26,10 @@ export function sessionLibrary() {
             format: 'glb', file: response.headers.get('X-Gunfight-Map'),
             revision: response.headers.get('X-Gunfight-Revision'), response,
             view: JSON.parse(response.headers.get('X-Gunfight-View')),
+            getCollision: response.headers.get('X-Gunfight-Collision') === 'available' ? async () => {
+              const collision = await fetch('/api/collision?' + params, {cache:'no-store',signal});
+              return collision.ok ? collision.blob() : null;
+            } : null,
           };
         }
         const result = await response.json();
