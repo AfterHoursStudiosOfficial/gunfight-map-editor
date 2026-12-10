@@ -52,8 +52,11 @@ function cookieValue(request, name) {
     .find((part) => part.startsWith(name + '='))?.slice(name.length + 1);
 }
 
-function encryptionKey(env) {
-  return crypto.subtle.importKey('raw', decode64(env.SESSION_KEY), 'AES-GCM', false, ['encrypt', 'decrypt']);
+async function encryptionKey(env) {
+  const secret = await crypto.subtle.importKey('raw', encoder.encode(env.GITHUB_CLIENT_SECRET), 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name: 'HKDF', hash: 'SHA-256', salt: encoder.encode(env.SITE_ORIGIN), info: encoder.encode('gunfight/session/v1'),
+  }, secret, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
 async function seal(env, name, fields, ttl) {
@@ -140,7 +143,7 @@ async function route(request, env) {
   const path = url.pathname;
   if (!env.SITE_ORIGIN || url.origin !== env.SITE_ORIGIN) return json({ error: 'Unknown site address.' }, 404);
   if (request.method === 'GET' && assets.has(path)) return asset(path);
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.SESSION_KEY) {
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
     return json({ error: 'GitHub sign-in has not been configured.' }, 503);
   }
   if (request.method === 'GET' && path === '/login') return startSignIn(url, env);
