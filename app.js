@@ -138,7 +138,7 @@ function renderReviewStats(stats) {
 function showSpatial(viewer, title, source, key) {
   spatial?.viewer.dispose();
   const profile = viewer.review?.profile;
-  if (profile === 'crown') key = profile;
+  if (profile === 'crown' || profile === 'faceoff') key = profile;
   spatial = { title, source, viewer, key };
   $('model-viewport').replaceChildren(viewer.element);
   $('survey-view').replaceChildren(new Option('Overview', 'overview'));
@@ -154,7 +154,8 @@ function showSpatial(viewer, title, source, key) {
   if (!viewer.review) return;
   let saved;
   try { saved = JSON.parse(localStorage.getItem('gunfight:review:' + key)); } catch { /* Storage is optional. */ }
-  const defaults = profile === 'crown' ? {...reviewDefaults, cutaway:true, clutter:true} : reviewDefaults;
+  const defaults = profile === 'crown' ? {...reviewDefaults, cutaway:true, clutter:true} :
+    profile === 'faceoff' ? {...reviewDefaults, clutter:true, players:true} : reviewDefaults;
   for (const [id, fallback] of Object.entries(defaults)) {
     const input = $(id);
     const value = typeof saved?.[id] === typeof fallback ? saved[id] : fallback;

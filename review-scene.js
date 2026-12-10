@@ -310,7 +310,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const roofs = [];
   const deepSix = view?.profile === 'deep-six';
   const crown = view?.profile === 'crown';
-  const embeddedBoxes = view?.crown?.collision ?? [];
+  const embeddedBoxes = view?.collisionBoxes ?? [];
   const hullMaterials = new Set();
   const hullMeshes = new Set();
   const visibleLayers = {players: false, clutter: false, kelp: true, hullKelpOnly: false};
@@ -320,7 +320,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   root.traverse((node) => {
     const name = node.userData.name ?? node.name;
     const extra = node.userData.viewerLayer;
-    const layer = extra || (/player scale reference/i.test(name) ? 'players' :
+    const layer = extra || layers.get(node.parent) || (/player scale reference/i.test(name) ? 'players' :
       crown && /^Ground clutter\b/i.test(name) ? 'clutter' :
       deepSix && /(?:kelp|^inst_(?:58|59|6[0-5])$)/i.test(name) ? 'kelp' : null);
     if (layer && Object.hasOwn(visibleLayers, layer)) {
@@ -355,7 +355,9 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const mapTriangles = mapMeshes.reduce((total, mesh) => total +
     (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3 * (mesh.isInstancedMesh ? mesh.count : 1), 0);
   const mapInstances = mapMeshes.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 0), 0);
-  const boundary = view?.bounds ? new THREE.Box3Helper(bounds, 0xff4545) : null;
+  const boundaryBounds = view?.boundaryBounds ?
+    new THREE.Box3(...view.boundaryBounds.map(point => new THREE.Vector3(...point))) : view?.bounds ? bounds : null;
+  const boundary = boundaryBounds ? new THREE.Box3Helper(boundaryBounds, 0xff4545) : null;
   if (boundary) {
     boundary.visible = false;
     boundary.material.depthTest = false;
