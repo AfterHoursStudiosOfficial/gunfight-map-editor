@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Build and review original GunFight levels.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-7v//oCxXAqFstrYiMQqrjtK9IVdiwRhit5ZQLpcgC3I=' https://cdn.jsdelivr.net/npm/three@0.180.0/; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com https://cdn.jsdelivr.net/npm/three@0.180.0/; worker-src blob:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -24,7 +24,13 @@
     </div>
   </header>
   <main class="workbench">
-    <aside class="sidebar" aria-label="Map library and tools">
+    <div id="tools-backdrop" class="tools-backdrop" hidden></div>
+    <aside class="sidebar" id="map-tools" aria-label="Map library and tools">
+      <div class="tools-heading">
+        <h2 id="tools-title">Maps &amp; tools</h2>
+        <button id="close-tools" class="button" aria-label="Close maps and tools">Done</button>
+      </div>
+      <div class="mobile-file-actions" id="mobile-file-actions"><div class="header-actions" id="mobile-extra-actions"></div></div>
       <div class="section library-panel">
         <div class="section-heading"><h2>Shared maps</h2><button class="text-button" id="connect-github">Connect</button></div>
         <label class="field">Map<select id="map-select" disabled><option value="">Connect to load maps</option></select></label>
@@ -50,6 +56,7 @@
           <button id="reset-model-view" class="button compact">Reset camera</button>
         </div>
         <label class="field">Lighting<select id="review-lighting"><option value="studio">Studio</option><option value="low">Low light</option></select></label>
+        <label class="review-option"><input type="checkbox" id="show-stats"> Show rendering statistics</label>
         <label class="review-option" id="collision-option"><input type="checkbox" id="collision"> Collision</label>
         <label class="review-option" id="boundary-option"><input type="checkbox" id="boundary"> Playable boundary</label>
         <label class="review-option"><input type="checkbox" id="wireframe"> 50% neon wire overlay</label>
@@ -90,6 +97,7 @@
       <div class="canvas-header">
         <div><p class="breadcrumb">Maps <span>/</span> <span id="map-source">Local draft</span></p><h1 id="map-title"></h1></div>
         <div class="header-actions canvas-actions">
+          <button id="toggle-tools" class="button compact" aria-controls="map-tools" aria-expanded="true" hidden>Maps &amp; tools</button>
           <button id="undo" class="button compact" title="Undo">Undo</button>
           <button id="redo" class="button compact" title="Redo">Redo</button>
           <button id="export-map" class="button compact">Export JSON</button>
@@ -113,6 +121,32 @@
         <label id="snap-control"><input type="checkbox" id="snap" checked> Snap to grid</label>
       </div>
       <div id="review-stats" class="review-stats" hidden></div>
+      <div id="mobile-navigation" class="mobile-navigation" aria-label="Map navigation" hidden>
+        <div id="flight-controls" class="flight-controls" aria-label="Fly movement" hidden>
+          <div class="flight-pad" role="group" aria-label="Move around the map">
+            <button class="button move-forward" data-motion="forward" aria-label="Move forward">↑</button>
+            <button class="button move-left" data-motion="left" aria-label="Move left">←</button>
+            <button class="button move-back" data-motion="back" aria-label="Move backward">↓</button>
+            <button class="button move-right" data-motion="right" aria-label="Move right">→</button>
+          </div>
+          <div class="flight-height" role="group" aria-label="Camera height">
+            <button class="button" data-motion="up" aria-label="Fly up">Up ↑</button>
+            <button class="button" data-motion="down" aria-label="Fly down">Down ↓</button>
+          </div>
+        </div>
+        <div class="navigation-bar">
+          <div class="navigation-modes" role="group" aria-label="Navigation mode">
+            <button class="button" data-navigation="orbit" aria-pressed="true">Orbit</button>
+            <button class="button" data-navigation="pan" aria-pressed="false">Pan</button>
+            <button class="button" data-navigation="fly" aria-pressed="false">Fly</button>
+          </div>
+          <div class="navigation-actions" role="group" aria-label="Zoom and reset">
+            <button class="button" id="review-zoom-out" aria-label="Zoom out">−</button>
+            <button class="button" id="review-zoom-in" aria-label="Zoom in">+</button>
+            <button class="button" id="review-home" aria-label="Reset camera" title="Reset camera">↺</button>
+          </div>
+        </div>
+      </div>
     </section>
     <aside class="inspector" aria-label="Map properties">
       <div id="map-properties" class="section">

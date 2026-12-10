@@ -6,6 +6,7 @@ import { reviewLighting } from './review-profile.js';
 
 const addons = 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/';
 const orbitHint = 'Click to select · drag to orbit · right-drag to pan · scroll to zoom';
+const panHint = 'Click to select · drag to pan · scroll to zoom';
 const flyHint = 'Drag to look · W A S D to move · Space up · Ctrl down';
 const movementKeys = new Set(['w', 'a', 's', 'd', 'q', 'e', ' ', 'control', 'shift']);
 
@@ -333,6 +334,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   controls.minDistance = .08;
   controls.maxDistance = radius * 20;
   controls.maxPolarAngle = Math.PI - .01;
+  controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
 
   const roofs = [];
   const deepSix = view?.profile === 'deep-six';
@@ -422,6 +424,14 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   let frames = 0;
   let effects = false;
   let press = null;
+  let navigationMode = 'orbit';
+  let touchInput = window.matchMedia('(pointer: coarse)').matches;
+  const compactMedia = window.matchMedia('(max-width: 760px), (max-width: 1000px) and (max-height: 500px)');
+  let multiTouch = false;
+  const activePointers = new Set();
+  const touchMotion = {forward: 0, strafe: 0, vertical: 0};
+  const inputEvents = new AbortController();
+  const inputOptions = {signal: inputEvents.signal};
   const held = new Set();
   const forward = new THREE.Vector3();
   const side = new THREE.Vector3();
@@ -429,22 +439,81 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const worldUp = new THREE.Vector3(0, 1, 0);
   const flightSpeed = Math.max(1.8, Math.min(radius * .11, 12));
 
+  function navigationHint() {
+    if (!touchInput && !compactMedia.matches) return flying ? flyHint : navigationMode === 'pan' ? panHint : orbitHint;
+    if (flying) return 'Drag to look · hold arrows to move';
+    return `One finger to ${navigationMode} · two fingers to pan or pinch to zoom · tap to select`;
+  }
+
+  function hasTouchMotion() {
+    return touchMotion.forward !== 0 || touchMotion.strafe !== 0 || touchMotion.vertical !== 0;
+  }
+
+  function stopMotion() {
+    held.clear();
+    touchMotion.forward = touchMotion.strafe = touchMotion.vertical = 0;
+    flightTime = 0;
+    press = null;
+    // No active press survives a mode/focus change. Clear stale pointer IDs too,
+    // since an OS app switch can prevent the matching pointerup from arriving.
+    activePointers.clear();
+    multiTouch = false;
+  }
+
+  function setNavigationMode(mode) {
+    if (mode !== 'orbit' && mode !== 'pan') throw new TypeError('Unknown navigation mode');
+    if (ended) return navigationMode;
+    stopMotion();
+    navigationMode = mode;
+    controls.touches.ONE = mode === 'pan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.mouseButtons.LEFT = mode === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    onStatus(navigationHint());
+    return navigationMode;
+  }
+
+  function setTouchMotion(motion = {}) {
+    for (const axis of ['forward', 'strafe', 'vertical']) {
+      const value = Number(motion[axis] ?? 0);
+      touchMotion[axis] = flying && !ended && !document.hidden && Number.isFinite(value) ?
+        THREE.MathUtils.clamp(value, -1, 1) : 0;
+    }
+    if (hasTouchMotion()) requestDraw();
+    else if (!held.size) flightTime = 0;
+  }
+
+  function zoomBy(factor) {
+    if (ended || !Number.isFinite(factor) || factor <= 0) return;
+    if (flying) {
+      camera.getWorldDirection(forward);
+      camera.position.addScaledVector(forward, -Math.log(factor) * flightSpeed);
+    } else {
+      const offset = camera.position.clone().sub(controls.target);
+      const distance = offset.length();
+      if (!distance) return;
+      const next = THREE.MathUtils.clamp(distance * factor, controls.minDistance, controls.maxDistance);
+      camera.position.copy(controls.target).addScaledVector(offset, next / distance);
+      controls.update();
+    }
+    requestDraw();
+  }
+
   function requestDraw() {
-    if (!pendingFrame) pendingFrame = requestAnimationFrame(draw);
+    if (!ended && !pendingFrame) pendingFrame = requestAnimationFrame(draw);
   }
 
   function draw(time) {
     pendingFrame = 0;
-    if (flying && held.size) {
+    if (ended) return;
+    if (flying && (held.size || hasTouchMotion())) {
       const step = (flightTime ? Math.min((time - flightTime) / 1000, .05) : 0) * flightSpeed * (held.has('shift') ? 3 : 1);
       flightTime = time;
       camera.getWorldDirection(forward);
       side.crossVectors(forward, worldUp).normalize();
-      camera.position.addScaledVector(forward, step * (Number(held.has('w')) - Number(held.has('s'))));
-      camera.position.addScaledVector(side, step * (Number(held.has('d')) - Number(held.has('a'))));
+      camera.position.addScaledVector(forward, step * (Number(held.has('w')) - Number(held.has('s')) + touchMotion.forward));
+      camera.position.addScaledVector(side, step * (Number(held.has('d')) - Number(held.has('a')) + touchMotion.strafe));
       const up = held.has(' ') || held.has('e');
       const down = held.has('control') || held.has('q');
-      camera.position.y += step * (Number(up) - Number(down));
+      camera.position.y += step * (Number(up) - Number(down) + touchMotion.vertical);
       requestDraw();
     } else flightTime = 0;
     if (water && effects) {
@@ -458,7 +527,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       requestDraw();
     } else crowdFrameTime = null;
     renderer.render(scene, camera);
-    const active = effects || animatingCrowd || flying && held.size > 0;
+    const active = effects || animatingCrowd || flying && (held.size > 0 || hasTouchMotion());
     if (!sampleStart) sampleStart = time;
     frames++;
     if (!active || !lastStats || time - lastStats >= 350) {
@@ -491,11 +560,11 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   }
 
   function toggleFlight(enable) {
+    stopMotion();
+    if (ended) return flying;
     if (flying === enable) return flying;
     flying = enable;
     controls.enabled = !enable;
-    press = null;
-    held.clear();
     if (enable) {
       rotation.setFromQuaternion(camera.quaternion);
       element.focus({ preventScroll: true });
@@ -504,7 +573,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       controls.target.copy(camera.position).addScaledVector(forward, 6);
       controls.update();
     }
-    onStatus(enable ? flyHint : orbitHint);
+    onStatus(navigationHint());
     frameCamera();
     requestDraw();
     return flying;
@@ -588,23 +657,41 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   }
 
   element.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || press) return;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+    const usingTouch = event.pointerType === 'touch';
+    if (usingTouch !== touchInput) {
+      touchInput = usingTouch;
+      onStatus(navigationHint());
+    }
+    activePointers.add(event.pointerId);
+    if (activePointers.size > 1) {
+      multiTouch = true;
+      press = null;
+      return;
+    }
+    if (event.button !== 0 || press || multiTouch) return;
+    press = {id: event.pointerId, x: event.clientX, y: event.clientY,
+      lastX: event.clientX, lastY: event.clientY, dragged: false};
     if (flying) element.setPointerCapture(event.pointerId);
-  });
+  }, inputOptions);
   element.addEventListener('pointermove', (event) => {
     if (press?.id !== event.pointerId) return;
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 5) press.dragged = true;
+    const dx = event.clientX - press.lastX;
+    const dy = event.clientY - press.lastY;
+    press.lastX = event.clientX;
+    press.lastY = event.clientY;
     if (!flying) return;
-    rotation.y -= event.movementX * .003;
-    rotation.x = THREE.MathUtils.clamp(rotation.x - event.movementY * .003, -1.55, 1.55);
+    rotation.y -= dx * .003;
+    rotation.x = THREE.MathUtils.clamp(rotation.x - dy * .003, -1.55, 1.55);
     camera.quaternion.setFromEuler(rotation);
     requestDraw();
-  });
+  }, inputOptions);
   element.addEventListener('pointerup', (event) => {
-    if (press?.id !== event.pointerId) return;
-    const pick = !press.dragged && !flying && !isolated;
-    press = null;
+    activePointers.delete(event.pointerId);
+    const pick = press?.id === event.pointerId && !press.dragged && !multiTouch &&
+      activePointers.size === 0 && !flying && !isolated;
+    if (press?.id === event.pointerId) press = null;
+    if (!activePointers.size) multiTouch = false;
     if (!pick) return;
     const rect = element.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
@@ -613,8 +700,14 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       visible(object) && (!cutaway || !roofPlane || roofPlane.distanceToPoint(point) >= 0) &&
       (!showSub || !hullMeshes.has(object) || subPlane.distanceToPoint(point) >= 0));
     select(hit);
-  });
-  element.addEventListener('pointercancel', () => { press = null; });
+  }, inputOptions);
+  function cancelPointer(event) {
+    activePointers.delete(event.pointerId);
+    if (press?.id === event.pointerId) press = null;
+    multiTouch = activePointers.size > 0;
+  }
+  element.addEventListener('pointercancel', cancelPointer, inputOptions);
+  element.addEventListener('lostpointercapture', cancelPointer, inputOptions);
   element.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') clearSelection();
     const key = event.key.toLowerCase();
@@ -622,16 +715,25 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     event.preventDefault();
     held.add(key);
     requestDraw();
-  });
-  element.addEventListener('keyup', (event) => held.delete(event.key.toLowerCase()));
-  element.addEventListener('blur', () => { held.clear(); press = null; });
+  }, inputOptions);
+  element.addEventListener('keyup', (event) => held.delete(event.key.toLowerCase()), inputOptions);
+  element.addEventListener('blur', stopMotion, inputOptions);
+  window.addEventListener('blur', stopMotion, inputOptions);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopMotion();
+  }, inputOptions);
+  compactMedia.addEventListener('change', () => {
+    frameCamera();
+    onStatus(navigationHint());
+    requestDraw();
+  }, inputOptions);
   controls.addEventListener('change', requestDraw);
 
   function frameCamera() {
     const { clientWidth: width, clientHeight: height } = element;
     if (!width || !height) return;
     camera.aspect = width / height;
-    if (!flying && preset === 'overview') {
+    if (!flying && preset === 'overview' && !compactMedia.matches) {
       camera.setViewOffset(width, height, -Math.min(120, width * .1), 0, width, height);
     } else camera.clearViewOffset();
     renderer.setSize(width, height, false);
@@ -688,7 +790,9 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
 
   return {
     element,
-    hint: orbitHint,
+    get hint() { return navigationHint(); },
+    get flying() { return flying; },
+    get navigationMode() { return navigationMode; },
     review: { profile:view?.profile, hasStart:Boolean(view?.camera), hasRoof:Boolean(roofPlane || roofs.length),
       survey:Object.entries(view?.survey ?? {}).map(([id, preset]) => [id, preset.label]), deepSix,
       hasBoundary:Boolean(boundary), hasCollision:Boolean(loadCollision || embeddedBoxes.length), hasSub:hullMeshes.size>0,
@@ -696,6 +800,9 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     setPreset,
     resetCamera: () => setPreset(preset),
     toggleFlight,
+    setNavigationMode,
+    zoomBy,
+    setTouchMotion,
     clearSelection,
     frameSelection,
     setCutaway(enabled) {
@@ -765,7 +872,11 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     },
     dispose() {
       ended = true;
+      stopMotion();
+      activePointers.clear();
+      inputEvents.abort();
       observer.disconnect();
+      controls.removeEventListener('change', requestDraw);
       controls.dispose();
       clearSelection(false);
       cancelAnimationFrame(pendingFrame);

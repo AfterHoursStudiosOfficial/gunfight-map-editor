@@ -33,6 +33,89 @@ let manualLoad = null;
 const requestedMap = new URL(location.href).searchParams.get('map');
 const activeSource = () => spatial?.source ?? origin;
 const choiceKey = () => mapKey(activeSource()?.file ?? '');
+const compactReview = matchMedia('(max-width: 760px), (max-width: 1000px) and (max-height: 500px)');
+const topbar = document.querySelector('.topbar');
+const fileActions = topbar.querySelector('.header-actions');
+const canvasActions = document.querySelector('.canvas-actions');
+const extraActions = [...canvasActions.children].filter(node => node.id !== 'toggle-tools');
+const touchHolds = new Map();
+let toolsOpen = !compactReview.matches;
+let statsChosen = false;
+$('show-stats').checked = !compactReview.matches;
+
+function syncReviewChrome() {
+  const viewer = spatial?.viewer;
+  const review = Boolean(viewer?.review);
+  const compact = Boolean(spatial && compactReview.matches);
+  const modal = compact && toolsOpen;
+  const sidebar = $('map-tools');
+  document.body.dataset.toolsOpen = String(toolsOpen);
+  document.body.dataset.navigation = viewer?.flying ? 'fly' : viewer?.navigationMode ?? 'orbit';
+  $('toggle-tools').hidden = !spatial;
+  $('toggle-tools').setAttribute('aria-expanded', String(toolsOpen));
+  sidebar.hidden = Boolean(spatial && !toolsOpen);
+  $('tools-backdrop').hidden = !modal;
+  document.querySelector('.workspace').inert = modal;
+  sidebar.toggleAttribute('aria-modal', modal);
+  if (modal) {
+    sidebar.setAttribute('aria-modal', 'true');
+    sidebar.setAttribute('role', 'dialog');
+    sidebar.setAttribute('aria-labelledby', 'tools-title');
+  } else {
+    sidebar.removeAttribute('role');
+    sidebar.removeAttribute('aria-labelledby');
+  }
+  // Keep the original actions and listeners, simply move them into the phone drawer.
+  const fileDestination = compact ? $('mobile-file-actions') : topbar;
+  if (fileActions.parentElement !== fileDestination) {
+    if (compact) fileDestination.prepend(fileActions);
+    else fileDestination.append(fileActions);
+  }
+  for (const action of extraActions) {
+    const destination = compact ? $('mobile-extra-actions') : canvasActions;
+    if (action.parentElement !== destination) destination.append(action);
+  }
+  $('mobile-navigation').hidden = !review;
+  $('flight-controls').hidden = !review || !viewer.flying;
+  $('fly-mode').setAttribute('aria-pressed', String(Boolean(viewer?.flying)));
+  for (const button of document.querySelectorAll('button[data-navigation]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.navigation === document.body.dataset.navigation));
+  }
+  $('review-stats').hidden = !review || !$('show-stats').checked;
+}
+
+function setToolsOpen(open, restoreFocus = false) {
+  stopTouchMovement();
+  toolsOpen = open;
+  syncReviewChrome();
+  if (open && spatial && compactReview.matches) $('close-tools').focus({preventScroll:true});
+  else if (restoreFocus && spatial) $('toggle-tools').focus({preventScroll:true});
+}
+
+function setNavigation(mode) {
+  const viewer = spatial?.viewer;
+  if (!viewer?.review) return;
+  stopTouchMovement();
+  viewer.toggleFlight(mode === 'fly');
+  if (mode !== 'fly') viewer.setNavigationMode(mode);
+  syncReviewChrome();
+  setStatus(viewer.hint);
+}
+
+function updateTouchMovement() {
+  const held = new Set(touchHolds.values());
+  spatial?.viewer.setTouchMotion?.({
+    forward: Number(held.has('forward')) - Number(held.has('back')),
+    strafe: Number(held.has('right')) - Number(held.has('left')),
+    vertical: Number(held.has('up')) - Number(held.has('down')),
+  });
+  for (const button of document.querySelectorAll('[data-motion]')) button.dataset.held = String(held.has(button.dataset.motion));
+}
+
+function stopTouchMovement() {
+  touchHolds.clear();
+  updateTouchMovement();
+}
 
 try {
   const draft = JSON.parse(localStorage.getItem(storageKey));
@@ -88,6 +171,7 @@ function openMap(newMap, source = null) {
   if (edited && !window.confirm('Replace the current browser draft? Export it first if you need to keep a copy.')) return false;
   const validated = validateMap(newMap);
   mapLoad += 1;
+  stopTouchMovement();
   spatial?.viewer.dispose();
   spatial = null;
   map = validated;
@@ -137,6 +221,7 @@ function renderReviewStats(stats) {
 }
 
 function showSpatial(viewer, title, source, key) {
+  stopTouchMovement();
   spatial?.viewer.dispose();
   const profile = viewer.review?.profile;
   if (profile === 'crown' || profile === 'faceoff') key = profile;
@@ -342,14 +427,13 @@ function render() {
   }
   $('crowdAnimation-option').hidden = !review?.hasCrowdAnimation;
   $('review-map-options').hidden = !review?.hasRoof && !review?.hasSub && !review?.deepSix && !review?.layersFound.has('kelp');
-  $('review-stats').hidden = !review;
-  $('fly-mode').setAttribute('aria-pressed', 'false');
-  $('fullscreen-model').hidden = !spatial;
+  $('fullscreen-model').hidden = !spatial || !document.documentElement.requestFullscreen;
   $('edit-placement').hidden = !review || !source || mapKey(source.file) !== 'scud-hunt';
   const walkthrough = $('open-walkthrough');
   walkthrough.hidden = !spatial?.viewer.url;
   if (spatial?.viewer.url) walkthrough.href = spatial.viewer.url;
   else walkthrough.removeAttribute('href');
+  syncReviewChrome();
   canvas.style.display = spatial ? 'none' : '';
   $('view-label').textContent = spatial ? '3D view' : 'Top view';
   $('canvas-zoom').hidden = Boolean(spatial);
@@ -706,24 +790,86 @@ $('new-map').addEventListener('click', () => openMap(blankMap()));
 $('load-example').addEventListener('click', () => openMap(exampleMap()));
 $('import-map').addEventListener('click', importMap);
 $('import-model').addEventListener('click', () => $('model-input').click());
+$('toggle-tools').addEventListener('click', () => setToolsOpen(!toolsOpen, true));
+$('close-tools').addEventListener('click', () => setToolsOpen(false, true));
+$('tools-backdrop').addEventListener('click', () => setToolsOpen(false, true));
+$('show-stats').addEventListener('change', () => { statsChosen = true; syncReviewChrome(); });
+compactReview.addEventListener('change', () => {
+  const restoreFocus = $('map-tools').contains(document.activeElement);
+  if (!statsChosen) $('show-stats').checked = !compactReview.matches;
+  setToolsOpen(!compactReview.matches, restoreFocus);
+});
+document.addEventListener('keydown', (event) => {
+  if (!spatial || !toolsOpen || dialog.open) return;
+  if (event.key === 'Escape') { event.preventDefault(); setToolsOpen(false, true); return; }
+  if (event.key !== 'Tab' || !compactReview.matches) return;
+  const items = [...$('map-tools').querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')]
+    .filter(node => node.getClientRects().length);
+  const first = items[0], last = items.at(-1);
+  if (event.shiftKey && (document.activeElement === first || !$('map-tools').contains(document.activeElement))) {
+    event.preventDefault(); last?.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !$('map-tools').contains(document.activeElement))) {
+    event.preventDefault(); first?.focus();
+  }
+});
+for (const button of document.querySelectorAll('button[data-navigation]')) {
+  button.addEventListener('click', () => setNavigation(button.dataset.navigation));
+}
+for (const button of document.querySelectorAll('[data-motion]')) {
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !spatial?.viewer.flying) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    touchHolds.set(event.pointerId, button.dataset.motion);
+    updateTouchMovement();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, (event) => {
+    touchHolds.delete(event.pointerId);
+    updateTouchMovement();
+  });
+  button.addEventListener('keydown', (event) => {
+    if (![' ', 'Enter'].includes(event.key) || !spatial?.viewer.flying) return;
+    event.preventDefault();
+    touchHolds.set('key:' + button.dataset.motion, button.dataset.motion);
+    updateTouchMovement();
+  });
+  button.addEventListener('keyup', (event) => {
+    if (![' ', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    touchHolds.delete('key:' + button.dataset.motion);
+    updateTouchMovement();
+  });
+  button.addEventListener('blur', () => { touchHolds.delete('key:' + button.dataset.motion); updateTouchMovement(); });
+  button.addEventListener('contextmenu', event => event.preventDefault());
+}
+window.addEventListener('blur', stopTouchMovement);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopTouchMovement(); });
+$('review-zoom-in').addEventListener('click', () => spatial?.viewer.zoomBy?.(.8));
+$('review-zoom-out').addEventListener('click', () => spatial?.viewer.zoomBy?.(1.25));
+$('review-home').addEventListener('click', () => $('reset-model-view').click());
 $('fly-mode').addEventListener('click', () => {
-  const button = $('fly-mode');
-  const enabled = spatial?.viewer.toggleFlight?.(button.getAttribute('aria-pressed') !== 'true');
-  button.setAttribute('aria-pressed', String(Boolean(enabled)));
+  setNavigation(spatial?.viewer.flying ? 'orbit' : 'fly');
+  if (compactReview.matches) {
+    setToolsOpen(false);
+    spatial?.viewer.element.focus({preventScroll:true});
+  }
 });
 $('reset-model-view').addEventListener('click', () => {
+  stopTouchMovement();
   spatial?.viewer.resetCamera?.();
-  $('fly-mode').setAttribute('aria-pressed', 'false');
+  syncReviewChrome();
 });
 $('survey-view').addEventListener('change', (event) => {
+  stopTouchMovement();
   spatial?.viewer.setPreset?.(event.target.value);
-  $('fly-mode').setAttribute('aria-pressed', 'false');
+  syncReviewChrome();
 });
 $('cutaway').addEventListener('change', (event) => {
   if (event.target.checked && spatial?.viewer.review?.profile !== 'crown') {
     $('survey-view').value = 'overview';
     spatial?.viewer.setPreset?.('overview');
-    $('fly-mode').setAttribute('aria-pressed', 'false');
+    stopTouchMovement();
+    syncReviewChrome();
   }
 });
 for (const id of Object.keys(reviewDefaults)) $(id).addEventListener('change', () => {
@@ -733,18 +879,23 @@ for (const id of Object.keys(reviewDefaults)) $(id).addEventListener('change', (
 $('isolate-review').addEventListener('change', (event) => spatial?.viewer.setIsolation?.(event.target.checked));
 $('clear-review-selection').addEventListener('click', () => spatial?.viewer.clearSelection?.());
 $('frame-review-selection').addEventListener('click', () => {
+  stopTouchMovement();
   spatial?.viewer.frameSelection?.();
-  $('fly-mode').setAttribute('aria-pressed', 'false');
+  syncReviewChrome();
 });
-$('fullscreen-model').addEventListener('click', () => {
-  const fullscreen = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-  fullscreen.catch(() => setStatus('Full screen is unavailable in this browser.'));
+$('fullscreen-model').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen?.();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else setStatus('The map already fills the available browser screen.');
+  } catch { setStatus('Full screen is unavailable in this browser.'); }
 });
 document.addEventListener('fullscreenchange', () => {
   $('fullscreen-model').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
 $('return-2d').addEventListener('click', () => {
   mapLoad += 1;
+  stopTouchMovement();
   spatial?.viewer.dispose();
   spatial = null;
   render();
@@ -755,7 +906,10 @@ $('connect-github').addEventListener('click', connectGithub);
 $('disconnect-github').addEventListener('click', disconnectGithub);
 $('map-select').addEventListener('change', (event) => {
   const choice = mapChoices.find((item) => item.key === event.target.value);
-  if (choice) void loadSharedMap(choice);
+  if (choice) {
+    if (compactReview.matches && spatial) setToolsOpen(false, true);
+    void loadSharedMap(choice);
+  }
 });
 
 $('model-input').addEventListener('change', async (event) => {
@@ -763,7 +917,10 @@ $('model-input').addEventListener('change', async (event) => {
   event.target.value = '';
   if (!blob) return;
   const generation = ++mapLoad;
-  try { await showModel(blob, mapKey(blob.name).replaceAll('-', ' '), null, generation); }
+  try {
+    const shown = await showModel(blob, mapKey(blob.name).replaceAll('-', ' '), null, generation);
+    if (shown && compactReview.matches) setToolsOpen(false, true);
+  }
   catch (error) { if (generation === mapLoad) setStatus(error.message); }
 });
 $('undo').addEventListener('click', () => goHistory(previous, next));
