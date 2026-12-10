@@ -1,25 +1,25 @@
 # GunFight Map Editor
 
-The public [GunFight Map Editor](https://afterhoursstudiosofficial.github.io/gunfight-map-editor/) runs on GitHub Pages. The editor is published from the root of the `main` branch. Merge a reviewed website change to publish it automatically.
+The [GunFight Map Editor](https://gunfight-map-editor.joewels99.workers.dev/) is a shared 3D map viewer. The public [GitHub Pages entry point](https://afterhoursstudiosofficial.github.io/gunfight-map-editor/) connects collaborators to the signed-in editor.
 
-The [private GunFight-Maps repository](https://github.com/AfterHoursStudiosOfficial/GunFight-Maps) stores maps and map pull requests. Only the editor code and its built-in practice layout belong here.
+The [private GunFight-Maps repository](https://github.com/AfterHoursStudiosOfficial/GunFight-Maps) stores source maps, 3D previews, and map pull requests. Only the website code belongs in this public repository.
 
 ## Map workflow
 
-1. Open **Maps on GitHub** and sign in with your existing repository collaborator account.
-2. Open a `*.map.json` file under `maps/`, then paste its raw JSON into **Import JSON** in the editor.
-3. Save edits locally, copy the JSON and commit it in GitHub, or ask your GitHub-connected AI to edit the private map file. Review proposed changes under **Map drafts**. Merged changes appear on the private repo's `main` branch.
-4. Use **Sign in with GitHub** to load the shared map list from the private repo. Each collaborator authorizes the review app with their own GitHub account.
+1. Use **Choose a map** or **Maps & tools**, then **Sign in with GitHub** to load the private map library. Each collaborator authorizes the review app with their own GitHub account.
+2. Choose a shared map from the **Map** dropdown, or use **Open GLB** to review a model from your device.
+3. Explore the scene, inspect objects, and use the 3D controls to review geometry, collision, and scale. **Edit 3D placement** is available for supported maps.
+4. Make source changes in Codex or Godot, then publish the updated GLB and required assets to the map's working branch. Review proposed changes under **Map drafts**. Merged changes appear on the private repo's `main` branch.
 
 ### Watching a map in progress
 
-After connecting, use the **Map** dropdown to switch between maps. For a map named `maps/map-a.map.json`, have Codex push checkpoints to `map-draft/map-a`. The dropdown shows that branch as the working draft for Map A while it exists. Use a different branch for each map. Merged maps also appear in the dropdown, and an open map checks for pushed updates every 25 seconds while its tab is visible. Local canvas edits are kept when a new GitHub revision arrives. GitHub commits provide the preview history.
+After connecting, use the **Map** dropdown to switch between maps. For a model named `maps/map-a.glb`, have Codex push checkpoints to `map-draft/map-a`. The dropdown shows that branch as the working draft for Map A while it exists. Use a different branch for each map. Merged maps also appear in the dropdown, and an open map checks for pushed updates every 25 seconds while its tab is visible. GitHub commits provide the preview history.
 
 ### Detailed 3D maps
 
 Use **Open GLB** to preview a local model, or publish a self-contained `maps/<map-slug>.glb` to the private repository. A matching `map-draft/<map-slug>` branch updates the 3D preview before merge. When an existing GLB is already in the repository, `maps/<map-slug>.preview.json` can point to it in the same branch, for example `{"model":"game-files/map-a/godot/assets/maps/map-a.glb"}`. Keep the original Godot scene, scripts, lighting configuration, and other assets intact.
 
-The 3D view shows the geometry and textures exported into the GLB. Orbit, pan, zoom or use keyboard free fly. Click a mesh or named object to outline, inspect, or isolate it. For some merged meshes, the viewer selects the connected surface at the click. Lighting, wireframe and roof controls affect the preview. Make edits in Codex or Godot, then push the updated GLB. Models downloaded through the GitHub Contents API must be under 100 MB and self-contained. If an original uses Git LFS or exceeds the limit, publish a smaller GLB preview alongside it. A map with both a GLB preview and a 2D plan appears once in the shared dropdown, with the 3D preview first.
+The 3D view shows the geometry and textures exported into the GLB. Orbit, pan, zoom or use keyboard free fly. Click a mesh or named object to outline, inspect, or isolate it. For some merged meshes, the viewer selects the connected surface at the click. Lighting, wireframe and roof controls affect the preview. Make edits in Codex or Godot, then push the updated GLB. Models downloaded through the GitHub Contents API must be under 100 MB and self-contained. If an original uses Git LFS or exceeds the limit, publish a smaller GLB preview alongside it. The library lists 3D model previews and interactive walkthroughs.
 
 On phones, **Maps & tools** opens a scrollable drawer; **Done**, tapping outside, or Escape closes it. The map stays visible by default, and rendering statistics are optional in 3D controls. The bottom bar switches between **Orbit**, **Pan**, and **Fly**, with zoom and camera reset buttons. In Orbit or Pan, drag with one finger and use two fingers to pan or pinch to zoom. In Fly, drag the scene to look and hold the arrow buttons to move, including Up and Down for height. Movement stops when buttons are released or the page loses focus. The compact layout also supports phone landscape. Desktop tools can be collapsed with the same Maps & tools button.
 
@@ -43,7 +43,6 @@ Website change requests from `@probablynotarussianspy` include publishing. Push 
 | --- | --- |
 | `index.html` | Panels, labels, and controls |
 | `style.css` | Layout and styling |
-| `app.js` | Canvas, inspector, drafts, and library behavior |
-| `model.js` | Map format and object types |
+| `app.js` | Shared map library, 3D loading, and viewer controls |
 | `github.js` | Read-only private map library access |
 | `review-scene.js` | GLB rendering, 3D navigation, and object inspection |

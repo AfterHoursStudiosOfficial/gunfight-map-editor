@@ -3,11 +3,17 @@ import { defaultReviewView } from './review-profile.js';
 export const repo = 'https://github.com/AfterHoursStudiosOfficial/GunFight-Maps';
 const apiRoot = 'https://api.github.com';
 const repoPath = '/repos/AfterHoursStudiosOfficial/GunFight-Maps';
-const filenamePattern = /^[a-z0-9][a-z0-9-]{0,69}(?:\.map\.json|\.preview\.json|\.glb)$/;
+const filenamePattern = /^[a-z0-9][a-z0-9-]{0,69}(?:\.preview\.json|\.glb)$/;
 const draftPrefix = 'refs/heads/map-draft/';
 const commitPattern = /^[a-f0-9]{40}$/;
+// Commit manifests are immutable. Keep resolved filenames across Worker requests
+// and browser polls; every list still authenticates its main/branch reads.
+// This cache contains no credentials or model contents.
+const draftManifests = new Map();
+const maximumDraftManifests = 256;
 
 export const isMapFilename = (file) => filenamePattern.test(file);
+// Old shared links can still select the corresponding 3D map by slug.
 export const mapKey = (file) => file.replace(/\.(?:map\.json|preview\.json|glb)$/, '');
 export const isModel = (file) => file.endsWith('.glb');
 const isPreview = (file) => file.endsWith('.preview.json');
@@ -87,8 +93,21 @@ export function privateLibrary(token) {
   }
 
   function collision({file, ref, commit}, signal) {
+    if (!isMapFilename(file)) throw new Error('Select a 3D map preview.');
     const path = defaultReviewView(mapKey(file)).collision;
     return path ? github(filePath(path, commit ?? ref), {signal, allowMissing:true, raw:true}) : null;
+  }
+
+  async function draftFile(key, commit, signal) {
+    let files = draftManifests.get(commit);
+    if (!files) {
+      const entries = await github(filePath('maps', commit), {signal, allowMissing:true});
+      files = new Set((entries ?? []).filter(item => item.type === 'file' && isMapFilename(item.name))
+        .map(item => item.name));
+      if (draftManifests.size >= maximumDraftManifests) draftManifests.delete(draftManifests.keys().next().value);
+      draftManifests.set(commit, files);
+    }
+    return [key + '.preview.json', key + '.glb'].find(file => files.has(file));
   }
 
   return {
@@ -108,20 +127,26 @@ export function privateLibrary(token) {
           }
         }
       }
-      for (const branch of drafts) {
-        if (typeof branch.ref !== 'string' || !branch.ref.startsWith(draftPrefix)) continue;
-        const file = branch.ref.slice(draftPrefix.length) + '.map.json';
-        const commit = branch.object?.sha;
-        if (!isMapFilename(file) || !commitPattern.test(commit ?? '')) continue;
-        const key = mapKey(file);
-        maps.set(key, { key, file: maps.get(key)?.file ?? key + '.glb', ref: branch.ref.slice('refs/heads/'.length), revision: commit, commit });
-      }
+      const pending = drafts.filter(branch => typeof branch.ref === 'string' && branch.ref.startsWith(draftPrefix) &&
+        isMapFilename(branch.ref.slice(draftPrefix.length) + '.glb') && commitPattern.test(branch.object?.sha ?? ''));
+      let next = 0;
+      // Bound cold-cache requests; unchanged commits add no requests to the 25s poll.
+      await Promise.all(Array.from({length: Math.min(4, pending.length)}, async () => {
+        while (next < pending.length) {
+          const branch = pending[next++];
+          const key = branch.ref.slice(draftPrefix.length);
+          const commit = branch.object.sha;
+          const file = await draftFile(key, commit, signal);
+          // A 2D-only or missing draft must not replace a usable main 3D preview.
+          if (file) maps.set(key, {key, file, ref:branch.ref.slice('refs/heads/'.length), revision:commit, commit});
+        }
+      }));
       return [...maps.values()].sort((a, b) => a.key.localeCompare(b.key));
     },
     async load({ file, ref, commit }, signal) {
-      if (!isMapFilename(file)) throw new Error('Select a GunFight map file.');
+      if (!isMapFilename(file)) throw new Error('Select a 3D map preview.');
       const key = mapKey(file);
-      const files = commit ? [key + '.preview.json', key + '.glb', key + '.map.json'] : [file];
+      const files = commit ? [key + '.preview.json', key + '.glb'] : [file];
       const pinnedRef = commit ?? ref;
       const defaults = defaultReviewView(key);
       const getCollision = defaults.collision ? async () => {
@@ -134,7 +159,7 @@ export function privateLibrary(token) {
           { signal, allowMissing: true, raw });
         if (!result) continue;
         if (raw) return { format: 'glb', file: candidate, response: result, revision: commit ?? null, view: defaults, getCollision };
-        if (result.encoding !== 'base64' || result.size > 1_000_000) throw new Error('This 2D map is too large for the browser editor.');
+        if (result.encoding !== 'base64' || result.size > 1_000_000) throw new Error('This 3D preview descriptor is too large or has an unsupported encoding.');
         const bytes = Uint8Array.from(atob(result.content), (char) => char.charCodeAt(0));
         const data = JSON.parse(new TextDecoder().decode(bytes));
         if (isPreview(candidate)) {
@@ -149,7 +174,6 @@ export function privateLibrary(token) {
           if (!model) throw new Error('The GLB listed in this map’s preview is missing.');
           return { format: 'glb', file: candidate, response: model, revision: commit ?? result.sha, view, getCollision };
         }
-        return { format: '2d', file: candidate, map: data, revision: commit ?? result.sha };
       }
       throw new Error('This branch does not contain the map file yet.');
     },

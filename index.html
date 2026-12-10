@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Build and review original GunFight levels.">
+  <meta name="description" content="Explore and review original GunFight maps in 3D.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-7v//oCxXAqFstrYiMQqrjtK9IVdiwRhit5ZQLpcgC3I=' https://cdn.jsdelivr.net/npm/three@0.180.0/; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com https://cdn.jsdelivr.net/npm/three@0.180.0/; worker-src blob:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>GunFight Map Editor</title>
@@ -11,21 +11,17 @@
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
   <script type="module" src="./app.js"></script>
 </head>
-<body>
+<body data-view="review" data-tools-open="false">
   <header class="topbar">
     <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>GunFight</strong><span>Map Editor</span></div></div>
     <div class="header-actions">
       <a class="button" href="./board.html" style="text-decoration:none">Map board</a>
-      <button id="new-map" class="button">New map</button>
-      <button id="import-map" class="button">Import JSON</button>
       <button id="import-model" class="button">Open GLB</button>
-      <button id="return-2d" class="button" hidden>2D tools</button>
-      <button id="save-map" class="button primary">Save draft</button>
     </div>
   </header>
   <main class="workbench">
     <div id="tools-backdrop" class="tools-backdrop" hidden></div>
-    <aside class="sidebar" id="map-tools" aria-label="Map library and tools">
+    <aside class="sidebar" id="map-tools" aria-label="Map library and tools" hidden>
       <div class="tools-heading">
         <h2 id="tools-title">Maps &amp; tools</h2>
         <button id="close-tools" class="button" aria-label="Close maps and tools">Done</button>
@@ -46,7 +42,6 @@
             <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps#working-on-maps-with-ai" target="_blank" rel="noopener noreferrer">AI workflow ↗</a>
           </div>
         </details>
-        <button id="load-example" class="map-choice" type="button"><span class="map-icon">◇</span><span><strong>Example floor plan</strong><small>Practice map</small></span></button>
       </div>
       <details open class="section review-panel" id="review-controls" hidden>
         <summary>3D controls</summary>
@@ -84,41 +79,32 @@
           <button type="button" class="button compact" id="frame-review-selection" disabled>Frame selection</button>
         </div>
       </details>
-      <div class="section editor-only">
-        <div class="section-heading"><h2>Tools</h2></div>
-        <div id="tools" class="tools"></div>
-      </div>
-      <div class="section editor-only">
-        <div class="section-heading"><h2>Objects</h2><span id="object-count" class="count">0</span></div>
-        <ul id="objects" class="items object-list"></ul>
-      </div>
     </aside>
     <section class="workspace" aria-label="Map canvas">
       <div class="canvas-header">
-        <div><p class="breadcrumb">Maps <span>/</span> <span id="map-source">Local draft</span></p><h1 id="map-title"></h1></div>
+        <div><p class="breadcrumb">Maps <span>/</span> <span id="map-source">3D viewer</span></p><h1 id="map-title">GunFight maps</h1></div>
         <div class="header-actions canvas-actions">
-          <button id="toggle-tools" class="button compact" aria-controls="map-tools" aria-expanded="true" hidden>Maps &amp; tools</button>
-          <button id="undo" class="button compact" title="Undo">Undo</button>
-          <button id="redo" class="button compact" title="Redo">Redo</button>
-          <button id="export-map" class="button compact">Export JSON</button>
+          <button id="toggle-tools" class="button compact" aria-controls="map-tools" aria-expanded="false">Maps &amp; tools</button>
           <a id="edit-placement" class="button compact" href="./placement.html" target="_blank" rel="noopener noreferrer" hidden>Edit 3D placement</a>
           <button id="fullscreen-model" class="button compact" hidden>Full screen</button>
           <a id="open-walkthrough" class="button compact" target="_blank" rel="noopener noreferrer" hidden>Open walkthrough ↗</a>
         </div>
       </div>
       <div class="canvas-wrap" id="canvas-wrap">
-        <div class="canvas-corner"><span class="dot"></span> <span id="view-label">Top view</span></div>
-        <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top-down editable map. Tools and object controls are also available in the side panels."></svg>
         <div id="model-viewport" hidden></div>
-        <div class="canvas-zoom" id="canvas-zoom">
-          <button id="zoom-out" class="button icon" aria-label="Zoom out">−</button>
-          <button id="fit" class="button compact">Fit</button>
-          <button id="zoom-in" class="button icon" aria-label="Zoom in">+</button>
+        <div id="viewer-empty" class="viewer-empty">
+          <div class="viewer-empty-content">
+            <h2>Explore your 3D maps</h2>
+            <p>Choose a shared map or open a GLB to get started.</p>
+            <div class="viewer-empty-actions">
+              <button id="choose-map" class="button primary">Choose a map</button>
+              <button id="empty-open-model" class="button">Open GLB</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="canvas-footer">
         <span id="canvas-status" role="status"></span>
-        <label id="snap-control"><input type="checkbox" id="snap" checked> Snap to grid</label>
       </div>
       <div id="review-stats" class="review-stats" hidden></div>
       <div id="mobile-navigation" class="mobile-navigation" aria-label="Map navigation" hidden>
@@ -148,25 +134,8 @@
         </div>
       </div>
     </section>
-    <aside class="inspector" aria-label="Map properties">
-      <div id="map-properties" class="section">
-        <div class="section-heading"><h2>Map properties</h2></div>
-        <label class="field">Name<input id="name" maxlength="80"></label>
-        <div class="split">
-          <label class="field">Width<input id="width" type="number" min="8" max="256"></label>
-          <label class="field">Height<input id="height" type="number" min="8" max="256"></label>
-        </div>
-        <label class="field">Description<textarea id="description" rows="3" maxlength="400"></textarea></label>
-      </div>
-      <div class="section">
-        <div class="section-heading"><h2>Selection</h2></div>
-        <div id="selection"></div>
-      </div>
-      <div class="sidebar-footer"><span class="hint" id="draft-status">Draft saved in this browser</span></div>
-    </aside>
   </main>
   <dialog id="dialog"><form id="dialog-form"><div class="section-heading"><h2 id="dialog-title"></h2><button type="button" id="dialog-close" class="button icon" aria-label="Close">×</button></div><div id="dialog-body"></div><div id="dialog-actions" class="dialog-actions"></div></form></dialog>
-  <input type="file" id="file-input" accept=".json,application/json" hidden>
   <input type="file" id="model-input" accept=".glb,model/gltf-binary" hidden>
 </body>
 </html>

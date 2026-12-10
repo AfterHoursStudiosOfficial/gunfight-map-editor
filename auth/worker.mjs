@@ -11,7 +11,6 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-  ['/model.js', ['model.js', 'text/javascript; charset=utf-8']],
   ['/github.js', ['github.js', 'text/javascript; charset=utf-8']],
   ['/sign-in.js', ['sign-in.js', 'text/javascript; charset=utf-8']],
   ['/viewer-3d.js', ['viewer-3d.js', 'text/javascript; charset=utf-8']],
@@ -95,9 +94,9 @@ async function startSignIn(url, env) {
   const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
-  const file = url.searchParams.get('map') ?? '';
+  const file = mapKey(url.searchParams.get('map') ?? '');
   const next = url.searchParams.get('next') === 'board' ? 'board' : null;
-  const login = await seal(env, loginCookie, { state, verifier, file: isMapFilename(file) ? file : null, next }, 600);
+  const login = await seal(env, loginCookie, { state, verifier, file: isMapFilename(file + '.glb') ? file : null, next }, 600);
   const params = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID, redirect_uri: env.SITE_ORIGIN + '/auth/callback',
     state, code_challenge: challenge, code_challenge_method: 'S256', allow_signup: 'false',

@@ -1,37 +1,24 @@
-import { blankMap, clamp, exampleMap, round, serialize, slug, types, validateMap } from './model.js';
 import { fileUrl, isMapFilename, isRepositoryToken, mapKey, privateLibrary, repo } from './github.js';
 import { sessionLibrary, signInSite } from './sign-in.js';
 import { createGlbViewer, createWalkthrough } from './viewer-3d.js';
 import { defaultReviewView, reviewKey, reviewLighting } from './review-profile.js';
 
 const $ = (id) => document.getElementById(id);
-const canvas = $('canvas');
 const dialog = $('dialog');
-const storageKey = 'gunfight-map-editor-v1';
-const svgNS = 'http://www.w3.org/2000/svg';
 const hostedSignIn = document.body.dataset.sessionAuth === 'true';
 const session = hostedSignIn ? sessionLibrary() : null;
-const modes = { select: { name: 'Select', glyph: '↖' }, pan: { name: 'Pan', glyph: '✥' }, ...types };
-const instructions = { select: 'Select or drag an object', pan: 'Drag to pan' };
-const previous = [];
-const next = [];
-let map = blankMap();
-let origin = null;
 let spatial = null;
-let edited = false;
-let activeTool = 'select';
-let selectedId = null;
-let view = null;
-let gesture = null;
 let formAction;
 let connectedLibrary = null;
 let access = null;
-let refreshInFlight = false;
+let refreshInFlight = null;
 let mapChoices = [];
 let mapLoad = 0;
 let manualLoad = null;
-const requestedMap = new URL(location.href).searchParams.get('map');
-const activeSource = () => spatial?.source ?? origin;
+const requestedKey = mapKey(new URL(location.href).searchParams.get('map') ?? '');
+const requestedMap = isMapFilename(requestedKey + '.glb') ? requestedKey + '.glb' : null;
+const lastMapStorage = 'gunfight:last-3d-map';
+const activeSource = () => spatial?.source;
 const choiceKey = () => mapKey(activeSource()?.file ?? '');
 const compactReview = matchMedia('(max-width: 760px), (max-width: 1000px) and (max-height: 500px)');
 const topbar = document.querySelector('.topbar');
@@ -46,14 +33,14 @@ $('show-stats').checked = !compactReview.matches;
 function syncReviewChrome() {
   const viewer = spatial?.viewer;
   const review = Boolean(viewer?.review);
-  const compact = Boolean(spatial && compactReview.matches);
+  const compact = compactReview.matches;
   const modal = compact && toolsOpen;
   const sidebar = $('map-tools');
   document.body.dataset.toolsOpen = String(toolsOpen);
   document.body.dataset.navigation = viewer?.flying ? 'fly' : viewer?.navigationMode ?? 'orbit';
-  $('toggle-tools').hidden = !spatial;
+  $('toggle-tools').hidden = false;
   $('toggle-tools').setAttribute('aria-expanded', String(toolsOpen));
-  sidebar.hidden = Boolean(spatial && !toolsOpen);
+  sidebar.hidden = !toolsOpen;
   $('tools-backdrop').hidden = !modal;
   document.querySelector('.workspace').inert = modal;
   sidebar.toggleAttribute('aria-modal', modal);
@@ -88,8 +75,8 @@ function setToolsOpen(open, restoreFocus = false) {
   stopTouchMovement();
   toolsOpen = open;
   syncReviewChrome();
-  if (open && spatial && compactReview.matches) $('close-tools').focus({preventScroll:true});
-  else if (restoreFocus && spatial) $('toggle-tools').focus({preventScroll:true});
+  if (open && compactReview.matches) $('close-tools').focus({preventScroll:true});
+  else if (restoreFocus) $('toggle-tools').focus({preventScroll:true});
 }
 
 function setNavigation(mode) {
@@ -117,21 +104,6 @@ function stopTouchMovement() {
   updateTouchMovement();
 }
 
-try {
-  const draft = JSON.parse(localStorage.getItem(storageKey));
-  if (draft) {
-    map = validateMap(draft.map);
-    origin = draft.origin;
-    edited = draft.edited === true;
-  }
-} catch { /* A draft from another format cannot replace a valid map. */ }
-
-function svg(tag, attrs = {}) {
-  const node = document.createElementNS(svgNS, tag);
-  for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, val);
-  return node;
-}
-
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -156,34 +128,6 @@ function link(label, href, className = 'button') {
 
 function setStatus(message) {
   $('canvas-status').textContent = message;
-}
-
-function remember() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify({ map, origin, edited }));
-    $('draft-status').textContent = origin?.pull ? 'Draft also saved to a GitHub branch' : 'Draft saved in this browser';
-  } catch {
-    $('draft-status').textContent = 'Browser storage is unavailable. Export to keep this draft.';
-  }
-}
-
-function openMap(newMap, source = null) {
-  if (edited && !window.confirm('Replace the current browser draft? Export it first if you need to keep a copy.')) return false;
-  const validated = validateMap(newMap);
-  mapLoad += 1;
-  stopTouchMovement();
-  spatial?.viewer.dispose();
-  spatial = null;
-  map = validated;
-  origin = source;
-  edited = false;
-  selectedId = null;
-  previous.length = 0;
-  next.length = 0;
-  fit();
-  remember();
-  render();
-  return true;
 }
 
 async function showModel(blob, title, source, generation, viewSettings, getCollision) {
@@ -226,6 +170,10 @@ function showSpatial(viewer, title, source, key) {
   const profile = viewer.review?.profile;
   if (profile === 'crown' || profile === 'faceoff') key = profile;
   spatial = { title, source, viewer, key };
+  if (!source) {
+    $('latest-map').hidden = true;
+    $('latest-map').removeAttribute('href');
+  }
   $('model-viewport').replaceChildren(viewer.element);
   $('survey-view').replaceChildren(new Option('Overview', 'overview'));
   if (viewer.review?.hasStart) $('survey-view').add(new Option('Starting view', 'start'));
@@ -291,129 +239,15 @@ function showReviewSelection(name) {
   $('frame-review-selection').disabled = !name;
 }
 
-function record(before) {
-  previous.push(before);
-  if (previous.length > 80) previous.shift();
-  next.length = 0;
-  edited = true;
-  remember();
-  render();
-}
-
-function update(change) {
-  const before = structuredClone(map);
-  change(map);
-  try {
-    map = validateMap(map);
-    record(before);
-  } catch (error) {
-    map = before;
-    render();
-    setStatus(error.message);
-  }
-}
-
-function goHistory(from, to) {
-  if (!from.length) return;
-  to.push(map);
-  map = from.pop();
-  edited = true;
-  remember();
-  render();
-}
-
-function fit() {
-  const padding = Math.max(map.width, map.height) * .075;
-  view = { x: -padding, y: -padding, w: map.width + 2 * padding, h: map.height + 2 * padding };
-  draw();
-}
-
-function zoom(factor, center = { x: view.x + view.w / 2, y: view.y + view.h / 2 }) {
-  if (view.w * factor < 3 || view.w * factor > map.width * 4) return;
-  view = {
-    x: center.x + (view.x - center.x) * factor,
-    y: center.y + (view.y - center.y) * factor,
-    w: view.w * factor, h: view.h * factor,
-  };
-  draw();
-}
-
-function point(event) {
-  return new DOMPoint(event.clientX, event.clientY).matrixTransform(canvas.getScreenCTM().inverse());
-}
-
-function draw() {
-  if (!view) return;
-  canvas.dataset.tool = activeTool;
-  canvas.setAttribute('viewBox', [view.x, view.y, view.w, view.h].join(' '));
-  const defs = svg('defs');
-  const minor = svg('pattern', { id: 'minor-grid', width: 1, height: 1, patternUnits: 'userSpaceOnUse' });
-  minor.append(svg('path', { d: 'M1 0H0V1', fill: 'none', stroke: '#354348', 'stroke-width': .05 }));
-  const major = svg('pattern', { id: 'major-grid', width: 4, height: 4, patternUnits: 'userSpaceOnUse' });
-  major.append(svg('rect', { width: 4, height: 4, fill: 'url(#minor-grid)' }),
-    svg('path', { d: 'M4 0H0V4', fill: 'none', stroke: '#506064', 'stroke-width': .08 }));
-  defs.append(minor, major);
-  const width = map.width;
-  const height = map.height;
-  const frame = svg('rect', { width, height, fill: '#222f33', stroke: '#7b9297', 'stroke-width': .12 });
-  const grid = svg('rect', { width, height, fill: 'url(#major-grid)', 'pointer-events': 'none' });
-  canvas.replaceChildren(defs, frame, grid);
-  for (const obj of map.objects) {
-    const mode = types[obj.type];
-    const group = svg('g', { 'data-id': obj.id });
-    const title = svg('title');
-    title.textContent = obj.name;
-    const selected = selectedId === obj.id;
-    const attrs = { fill: mode.fill, stroke: selected ? '#e4f9b9' : mode.color, 'stroke-width': selected ? .23 : .12 };
-    if (mode.rectangle) group.append(svg('rect', { ...attrs, x: obj.x, y: obj.y, width: obj.width, height: obj.height, rx: .08 }));
-    else if (obj.type === 'spawn') {
-      group.append(svg('circle', { ...attrs, cx: obj.x, cy: obj.y, r: .65 }),
-        svg('circle', { cx: obj.x, cy: obj.y, r: .18, fill: mode.color }));
-    } else {
-      group.append(svg('rect', { ...attrs, x: obj.x - .5, y: obj.y - .5, width: 1, height: 1, transform: 'rotate(45 ' + obj.x + ' ' + obj.y + ')' }));
-    }
-    group.append(title);
-    if (mode.rectangle && obj.width >= 4 && obj.height >= 3) {
-      const label = svg('text', { x: obj.x + obj.width / 2, y: obj.y + obj.height / 2, fill: '#b5d6ce', 'text-anchor': 'middle',
-        'dominant-baseline': 'middle', 'font-size': .72, 'pointer-events': 'none' });
-      label.textContent = obj.name.length > 17 ? obj.name.slice(0, 16) + '…' : obj.name;
-      group.append(label);
-    }
-    canvas.append(group);
-  }
-}
-
-function selected() {
-  return map.objects.find((obj) => obj.id === selectedId);
-}
-
-function choose(id, focusObject = false) {
-  selectedId = id;
-  render();
-  if (focusObject) [...$('objects').querySelectorAll('button')].find((node) => node.dataset.id === id)?.focus();
-}
-
-function field(label, value, type, change) {
-  const wrapper = element('label', label, 'field');
-  const input = element('input');
-  input.type = type;
-  input.value = value;
-  if (type === 'number') input.step = '.01';
-  else input.maxLength = 80;
-  input.addEventListener('change', () => change(type === 'number' ? input.valueAsNumber : input.value.trim()));
-  wrapper.append(input);
-  return wrapper;
-}
-
 function render() {
   const source = activeSource();
   const review = spatial?.viewer.review;
-  document.body.dataset.view = spatial ? spatial.viewer.url ? 'walkthrough' : 'review' : 'plan';
-  $('map-title').textContent = spatial?.title ?? map.name;
-  $('map-source').textContent = source?.ref?.startsWith('map-draft/') ? 'Working draft' : source ? 'Shared map' : 'Local preview';
+  document.body.dataset.view = spatial?.viewer.url ? 'walkthrough' : 'review';
+  $('map-title').textContent = spatial?.title ?? '3D maps';
+  $('map-source').textContent = source?.ref?.startsWith('map-draft/') ? 'Working draft' : source ? 'Shared map' : spatial ? 'Local preview' : 'Map library';
   $('map-select').value = mapChoices.some((choice) => choice.key === choiceKey()) ? choiceKey() : '';
   $('model-viewport').hidden = !spatial;
-  $('return-2d').hidden = !spatial;
+  $('viewer-empty').hidden = Boolean(spatial);
   $('review-controls').hidden = !review;
   $('roof-option').hidden = !review?.hasRoof;
   $('cutaway-label').textContent = review?.deepSix ? 'Ship cutaway' :
@@ -434,152 +268,8 @@ function render() {
   if (spatial?.viewer.url) walkthrough.href = spatial.viewer.url;
   else walkthrough.removeAttribute('href');
   syncReviewChrome();
-  canvas.style.display = spatial ? 'none' : '';
-  $('view-label').textContent = spatial ? '3D view' : 'Top view';
-  $('canvas-zoom').hidden = Boolean(spatial);
-  $('snap-control').hidden = Boolean(spatial);
-  $('map-properties').hidden = Boolean(spatial);
-  for (const id of ['save-map', 'export-map', 'name', 'width', 'height', 'description']) $(id).disabled = Boolean(spatial);
-  if (spatial) {
-    $('undo').disabled = true;
-    $('redo').disabled = true;
-    $('tools').hidden = true;
-    $('objects').replaceChildren();
-    $('object-count').textContent = '';
-    $('selection').replaceChildren(element('p', 'Edit the original 3D map in Codex or Godot and push a new GLB to update this preview.', 'hint'));
-    setStatus(spatial.viewer.hint ?? 'Use the walkthrough’s controls to inspect the map.');
-    return;
-  }
-  $('tools').hidden = false;
-  $('name').value = map.name;
-  $('width').value = map.width;
-  $('height').value = map.height;
-  $('description').value = map.description;
-  $('object-count').textContent = map.objects.length;
-  $('undo').disabled = !previous.length;
-  $('redo').disabled = !next.length;
-  const active = selected();
-  $('objects').replaceChildren(...map.objects.map((obj) => {
-    const li = element('li');
-    const btn = button('', () => choose(obj.id, true), 'object-button');
-    btn.dataset.id = obj.id;
-    btn.setAttribute('aria-pressed', String(obj.id === selectedId));
-    btn.append(element('span', types[obj.type].glyph, 'glyph'), element('span', obj.name));
-    li.append(btn);
-    return li;
-  }));
-  const panel = $('selection');
-  if (!active) {
-    panel.replaceChildren(element('p', 'Select an object to edit its properties.', 'hint'));
-  } else {
-    const edit = (key) => (value) => update(() => { active[key] = value; });
-    const coords = element('div', '', 'split');
-    coords.append(field('X', active.x, 'number', edit('x')), field('Y', active.y, 'number', edit('y')));
-    panel.replaceChildren(element('p', types[active.type].name, 'selection-title'), field('Label', active.name, 'text', edit('name')), coords);
-    if (types[active.type].rectangle) {
-      const size = element('div', '', 'split');
-      size.append(field('Width', active.width, 'number', edit('width')), field('Height', active.height, 'number', edit('height')));
-      panel.append(size);
-    }
-    panel.append(button('Delete object', removeObject, 'button danger'));
-  }
-  for (const node of $('tools').children) node.setAttribute('aria-pressed', String(node.dataset.tool === activeTool));
-  draw();
-  const hint = instructions[activeTool] ?? 'Click the grid to place ' + modes[activeTool].name.toLowerCase();
-  setStatus(map.width + ' × ' + map.height + ' units · ' + hint);
+  setStatus(spatial?.viewer.hint ?? (spatial ? 'Use the walkthrough’s controls to inspect the map.' : ''));
 }
-
-function removeObject() {
-  const id = selectedId;
-  if (!selected()) return;
-  selectedId = null;
-  update((current) => { current.objects = current.objects.filter((obj) => obj.id !== id); });
-}
-
-function selectTool(tool) {
-  activeTool = tool;
-  render();
-}
-
-function makeTool(tool, config) {
-  const node = button('', () => selectTool(tool), 'tool');
-  node.dataset.tool = tool;
-  node.append(element('span', config.glyph, 'glyph'), element('span', config.name));
-  return node;
-}
-
-function place(at) {
-  if (at.x < 0 || at.y < 0 || at.x > map.width || at.y > map.height) return;
-  if (map.objects.length >= 500) { setStatus('This map already has 500 objects.'); return; }
-  const config = types[activeTool];
-  const quantize = $('snap').checked ? Math.round : round;
-  const id = crypto.randomUUID();
-  const count = map.objects.filter((item) => item.type === activeTool).length;
-  const obj = { type: activeTool, id, name: config.name + ' ' + (count + 1), x: quantize(at.x), y: quantize(at.y) };
-  if (config.rectangle) {
-    obj.width = config.width;
-    obj.height = config.height;
-    obj.x = clamp(obj.x, 0, map.width - obj.width);
-    obj.y = clamp(obj.y, 0, map.height - obj.height);
-  }
-  selectedId = id;
-  update((current) => current.objects.push(obj));
-}
-
-canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || gesture) return;
-  const at = point(event);
-  if (activeTool === 'pan') {
-    const matrix = canvas.getScreenCTM();
-    gesture = { type: 'pan', id: event.pointerId, x: event.clientX, y: event.clientY, view: { ...view }, scale: matrix.a };
-  } else if (activeTool === 'select') {
-    const id = event.target.closest('[data-id]')?.dataset.id;
-    choose(id || null);
-    const obj = selected();
-    if (!obj) return;
-    gesture = { type: 'move', id: event.pointerId, x: at.x, y: at.y, objectX: obj.x, objectY: obj.y, before: structuredClone(map), object: obj };
-  } else {
-    place(at);
-    return;
-  }
-  canvas.setPointerCapture(event.pointerId);
-});
-
-canvas.addEventListener('pointermove', (event) => {
-  if (gesture?.id !== event.pointerId) return;
-  if (gesture.type === 'pan') {
-    view.x = gesture.view.x - (event.clientX - gesture.x) / gesture.scale;
-    view.y = gesture.view.y - (event.clientY - gesture.y) / gesture.scale;
-  } else {
-    const at = point(event);
-    const obj = gesture.object;
-    const quantize = $('snap').checked ? Math.round : round;
-    const rectangle = types[obj.type].rectangle;
-    obj.x = clamp(quantize(gesture.objectX + at.x - gesture.x), 0, map.width - (rectangle ? obj.width : 0));
-    obj.y = clamp(quantize(gesture.objectY + at.y - gesture.y), 0, map.height - (rectangle ? obj.height : 0));
-  }
-  draw();
-});
-
-function finishGesture(event, canceled) {
-  if (gesture?.id !== event.pointerId) return;
-  const completed = gesture;
-  gesture = null;
-  if (completed.type !== 'move') return;
-  if (canceled) {
-    map = completed.before;
-    render();
-  } else if (completed.object.x !== completed.objectX || completed.object.y !== completed.objectY) {
-    record(completed.before);
-  }
-}
-canvas.addEventListener('pointerup', (event) => finishGesture(event, false));
-canvas.addEventListener('pointercancel', (event) => finishGesture(event, true));
-canvas.addEventListener('lostpointercapture', (event) => finishGesture(event, true));
-canvas.addEventListener('wheel', (event) => {
-  event.preventDefault();
-  zoom(event.deltaY > 0 ? 1.15 : 1 / 1.15, point(event));
-}, { passive: false });
 
 function showDialog(title, content, actions, submit) {
   $('dialog-title').textContent = title;
@@ -597,37 +287,15 @@ function dialogError(error) {
   $('dialog-body').append(line);
 }
 
-function exportMap() {
-  const url = URL.createObjectURL(new Blob([serialize(map)], { type: 'application/json' }));
-  const anchor = element('a');
-  anchor.href = url;
-  anchor.download = (slug(map.name) || 'gunfight-map') + '.map.json';
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function importMap() {
-  const label = element('label', 'Map JSON', 'field');
-  const textarea = element('textarea');
-  textarea.rows = 8;
-  textarea.placeholder = 'Paste a GunFight map file or choose a file.';
-  label.append(textarea);
-  showDialog('Import map', [label], [
-    button('Choose file', () => $('file-input').click()), button('Import', null, 'button primary', 'submit'),
-  ], () => {
-    openMap(JSON.parse(textarea.value));
-    dialog.close();
-  });
-}
-
 async function refreshRepo() {
-  if (!connectedLibrary || refreshInFlight) return;
-  refreshInFlight = true;
+  if (!connectedLibrary || refreshInFlight?.signal === access.signal) return;
   const currentLibrary = connectedLibrary;
   const signal = access.signal;
+  const refresh = {library: currentLibrary, signal};
+  refreshInFlight = refresh;
   try {
     const items = await currentLibrary.list(signal);
-    if (signal.aborted) return;
+    if (signal.aborted || connectedLibrary !== currentLibrary) return;
     $('repo-state').textContent = items.length ? 'Checks GitHub every 25 seconds while open.' : 'No shared maps or drafts yet.';
     mapChoices = items;
     const select = $('map-select');
@@ -642,18 +310,14 @@ async function refreshRepo() {
     const source = activeSource();
     const current = source && items.find((item) => item.key === choiceKey());
     if (!current || ((source.ref ?? 'main') === current.ref && (source.revision ?? source.sha) === current.revision)) return;
-    if (!spatial && (edited || gesture)) {
-      $('repo-state').textContent = 'New GitHub revision available. Your draft is still open.';
-    } else {
-      await loadSharedMap(current, true);
-    }
+    await loadSharedMap(current, true);
   } catch (error) {
     if (!signal.aborted) {
       if (session && error.status === 401) resetConnection();
       $('repo-state').textContent = error.message;
     }
   } finally {
-    refreshInFlight = false;
+    if (refreshInFlight === refresh) refreshInFlight = null;
   }
 }
 
@@ -664,9 +328,10 @@ async function loadSharedMap(choice, quiet = false) {
   try {
     if (!connectedLibrary) return;
     const signal = access.signal;
+    if (!quiet) setStatus('Loading ' + choice.key.replaceAll('-', ' ') + '…');
     const result = await connectedLibrary.load(choice, signal);
     const superseded = () => signal.aborted || currentLoad !== mapLoad ||
-      (quiet && ((!spatial && (edited || gesture)) || choiceKey() !== choice.key));
+      (quiet && choiceKey() !== choice.key);
     if (superseded()) {
       await result.response?.body?.cancel();
       return;
@@ -682,9 +347,10 @@ async function loadSharedMap(choice, quiet = false) {
       if (superseded()) return;
       opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad, result.view, result.getCollision);
     } else {
-      opened = openMap(result.map, source);
+      throw new Error('This map does not have a 3D preview. Choose another map.');
     }
     if (opened) {
+      try { localStorage.setItem(lastMapStorage, choice.key); } catch { /* Storage is optional. */ }
       const latest = $('latest-map');
       latest.textContent = 'View current map on GitHub ↗';
       latest.href = fileUrl(result.file, choice.ref);
@@ -701,6 +367,8 @@ async function loadSharedMap(choice, quiet = false) {
 
 function resetConnection() {
   access?.abort();
+  mapLoad += 1;
+  manualLoad = null;
   connectedLibrary = null;
   mapChoices = [];
   $('connect-github').textContent = session || signInSite ? 'Sign in with GitHub' : 'Connect';
@@ -720,14 +388,31 @@ async function disconnectGithub() {
 }
 
 async function useLibrary(library) {
+  const firstConnection = !access;
+  const localChoiceStarted = firstConnection && mapLoad > 0;
   access?.abort();
+  if (!firstConnection) {
+    mapLoad += 1;
+    manualLoad = null;
+  }
+  const connectionGeneration = mapLoad;
   access = new AbortController();
+  const currentAccess = access;
   connectedLibrary = library;
+  mapChoices = [];
+  $('map-select').replaceChildren(new Option('Loading 3D maps…', ''));
+  $('map-select').disabled = true;
   $('connect-github').textContent = 'Refresh';
   $('disconnect-github').hidden = false;
   await refreshRepo();
-  const requested = mapChoices.find((item) => item.key === mapKey(requestedMap ?? ''));
-  if (requested && !edited && choiceKey() !== requested.key) await loadSharedMap(requested);
+  if (access !== currentAccess || currentAccess.signal.aborted || connectedLibrary !== library) return;
+  if (localChoiceStarted || mapLoad !== connectionGeneration) return;
+  if (spatial || manualLoad !== null) return;
+  let remembered;
+  try { remembered = localStorage.getItem(lastMapStorage); } catch { /* Storage is optional. */ }
+  const selected = mapChoices.find(item => item.key === requestedKey) ??
+    mapChoices.find(item => item.key === remembered);
+  if (selected) await loadSharedMap(selected);
 }
 
 function connectGithub() {
@@ -755,7 +440,7 @@ function connectGithub() {
   showDialog('Connect your private map library', [
     element('p', 'For live updates in this tab, use a GitHub App user token or a fine-grained token scoped to GunFight-Maps with Contents read access. The token stays in this tab’s memory and is sent only to GitHub.'),
     label,
-    element('p', 'The repo owner can create a fine-grained token. Collaborators can open the private repo with their own GitHub account and import a map directly.'),
+    element('p', 'Collaborators can use their own GitHub account to open the shared 3D map library.'),
   ], [
     link('Open GitHub repo ↗', repo),
     link('Create limited token ↗', tokenUrl),
@@ -771,25 +456,8 @@ function connectGithub() {
   });
 }
 
-function saveMap() {
-  remember();
-  const filename = origin?.file ?? (slug(map.name) || 'gunfight-map') + '.map.json';
-  const copy = button('Copy JSON', async () => {
-    try { await navigator.clipboard.writeText(serialize(map)); copy.textContent = 'Copied'; }
-    catch { dialogError(new Error('Clipboard access is unavailable. Use Export JSON instead.')); }
-  });
-  const address = origin?.file ? fileUrl(filename, origin.ref, 'edit') : repo + '/new/main?filename=maps/' + encodeURIComponent(filename);
-  showDialog('Save map draft', [
-    element('p', 'Your draft is saved in this browser. Copy the JSON and open GitHub to save it to the map’s working branch.'),
-    element('p', 'maps/' + filename, 'hint'),
-  ], [copy, button('Export JSON', exportMap), link('Open GitHub ↗', address, 'button primary')]);
-}
-
-$('tools').append(...Object.entries(modes).map(([mode, config]) => makeTool(mode, config)));
-$('new-map').addEventListener('click', () => openMap(blankMap()));
-$('load-example').addEventListener('click', () => openMap(exampleMap()));
-$('import-map').addEventListener('click', importMap);
-$('import-model').addEventListener('click', () => $('model-input').click());
+for (const id of ['import-model', 'empty-open-model']) $(id).addEventListener('click', () => $('model-input').click());
+$('choose-map').addEventListener('click', () => setToolsOpen(true));
 $('toggle-tools').addEventListener('click', () => setToolsOpen(!toolsOpen, true));
 $('close-tools').addEventListener('click', () => setToolsOpen(false, true));
 $('tools-backdrop').addEventListener('click', () => setToolsOpen(false, true));
@@ -800,7 +468,7 @@ compactReview.addEventListener('change', () => {
   setToolsOpen(!compactReview.matches, restoreFocus);
 });
 document.addEventListener('keydown', (event) => {
-  if (!spatial || !toolsOpen || dialog.open) return;
+  if (!toolsOpen || dialog.open) return;
   if (event.key === 'Escape') { event.preventDefault(); setToolsOpen(false, true); return; }
   if (event.key !== 'Tab' || !compactReview.matches) return;
   const items = [...$('map-tools').querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')]
@@ -893,21 +561,12 @@ $('fullscreen-model').addEventListener('click', async () => {
 document.addEventListener('fullscreenchange', () => {
   $('fullscreen-model').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
-$('return-2d').addEventListener('click', () => {
-  mapLoad += 1;
-  stopTouchMovement();
-  spatial?.viewer.dispose();
-  spatial = null;
-  render();
-});
-$('save-map').addEventListener('click', saveMap);
-$('export-map').addEventListener('click', exportMap);
 $('connect-github').addEventListener('click', connectGithub);
 $('disconnect-github').addEventListener('click', disconnectGithub);
 $('map-select').addEventListener('change', (event) => {
   const choice = mapChoices.find((item) => item.key === event.target.value);
   if (choice) {
-    if (compactReview.matches && spatial) setToolsOpen(false, true);
+    if (compactReview.matches) setToolsOpen(false, true);
     void loadSharedMap(choice);
   }
 });
@@ -917,26 +576,16 @@ $('model-input').addEventListener('change', async (event) => {
   event.target.value = '';
   if (!blob) return;
   const generation = ++mapLoad;
+  manualLoad = generation;
+  setStatus('Opening 3D model…');
   try {
     const shown = await showModel(blob, mapKey(blob.name).replaceAll('-', ' '), null, generation);
     if (shown && compactReview.matches) setToolsOpen(false, true);
   }
   catch (error) { if (generation === mapLoad) setStatus(error.message); }
-});
-$('undo').addEventListener('click', () => goHistory(previous, next));
-$('redo').addEventListener('click', () => goHistory(next, previous));
-$('fit').addEventListener('click', fit);
-$('zoom-in').addEventListener('click', () => zoom(.8));
-$('zoom-out').addEventListener('click', () => zoom(1.25));
-$('file-input').addEventListener('change', async (event) => {
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  try {
-    if (file.size > 2_000_000) throw new Error('Choose a JSON file smaller than 2 MB.');
-    openMap(JSON.parse(await file.text()));
-    dialog.close();
-  } catch (error) { dialogError(error); }
+  finally {
+    if (manualLoad === generation) manualLoad = null;
+  }
 });
 $('dialog-close').addEventListener('click', () => dialog.close());
 $('dialog-form').addEventListener('submit', async (event) => {
@@ -948,23 +597,7 @@ $('dialog-form').addEventListener('submit', async (event) => {
   catch (error) { dialogError(error); }
   finally { if (submitter) submitter.disabled = false; }
 });
-for (const key of ['name', 'width', 'height', 'description']) {
-  $(key).addEventListener('change', () => update((current) => {
-    current[key] = $(key).type === 'number' ? $(key).valueAsNumber : $(key).value.trim();
-  }));
-}
-document.addEventListener('keydown', (event) => {
-  if (spatial || dialog.open || event.target.matches('input, textarea, select')) return;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-    event.preventDefault();
-    if (event.shiftKey) goHistory(next, previous); else goHistory(previous, next);
-  }
-  if (event.key === 'Delete') removeObject();
-  if (event.key === 'Escape') choose(null);
-});
-fit();
 render();
-remember();
 if (session || signInSite) $('connect-github').textContent = 'Sign in with GitHub';
 if (session) {
   const auth = new URL(location.href).searchParams.get('auth');

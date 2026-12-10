@@ -1,3 +1,5 @@
+import { isMapFilename } from './github.js';
+
 // The published landing page sends users here once GitHub sign-in is configured.
 export const signInSite = 'https://gunfight-map-editor.joewels99.workers.dev';
 
@@ -15,8 +17,9 @@ export function sessionLibrary() {
 
   return {
     status: () => request('/api/session'),
-    list: (signal) => request('/api/maps', { signal }),
+    list: async (signal) => (await request('/api/maps', { signal })).filter(item => isMapFilename(item.file)),
     load: ({ file, ref, commit }, signal) => {
+      if (!isMapFilename(file)) return Promise.reject(new Error('Select a 3D map preview.'));
       const params = new URLSearchParams({ file, ref });
       if (commit) params.set('commit', commit);
       return (async () => {
@@ -38,6 +41,7 @@ export function sessionLibrary() {
           error.status = response.status;
           throw error;
         }
+        if (result.format !== 'walkthrough') throw new Error('This map does not contain a 3D preview.');
         return result;
       })();
     },
