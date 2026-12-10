@@ -120,7 +120,8 @@ async function showModel(blob, title, source, generation, viewSettings, getColli
 }
 
 const reviewDefaults = {collision:false, boundary:false, wireframe:false, collisionSurfaces:false,
-  players:false, clutter:false, flags:true, crowd:true, scoreboard:true, cutaway:false, subCutaway:false, effects:false, kelp:true, hullKelpOnly:false,
+  players:false, clutter:false, flags:true, crowd:true, crowdAnimation:true, scoreboard:true,
+  cutaway:false, subCutaway:false, effects:false, kelp:true, hullKelpOnly:false,
   caustics:'woven', 'review-lighting':'studio'};
 const count = new Intl.NumberFormat();
 
@@ -176,6 +177,7 @@ function applyReviewSetting(id) {
   else if (id === 'boundary') viewer.setBoundary(checked);
   else if (id === 'cutaway') viewer.setCutaway(checked);
   else if (id === 'subCutaway') viewer.setSubCutaway(checked);
+  else if (id === 'crowdAnimation') viewer.setCrowdAnimation(checked);
   else if (id === 'effects' || id === 'caustics') viewer.setWater($('effects').checked, $('caustics').value);
   else if (id === 'review-lighting') viewer.setLighting($(id).value);
   else if (id === 'collision' || id === 'collisionSurfaces') {
@@ -335,7 +337,10 @@ function render() {
   $('collision-option').hidden = $('collisionSurfaces-option').hidden = !review?.hasCollision;
   $('subCutaway-option').hidden = !review?.hasSub;
   $('effects-option').hidden = $('caustics-option').hidden = !review?.deepSix;
-  for (const layer of ['players','clutter','flags','crowd','scoreboard','kelp','hullKelpOnly']) $(layer+'-option').hidden = !review?.layersFound.has(layer);
+  for (const layer of ['players','clutter','flags','crowd','scoreboard','kelp','hullKelpOnly']) {
+    $(layer+'-option').hidden = !review?.layersFound.has(layer);
+  }
+  $('crowdAnimation-option').hidden = !review?.hasCrowdAnimation;
   $('review-map-options').hidden = !review?.hasRoof && !review?.hasSub && !review?.deepSix && !review?.layersFound.has('kelp');
   $('review-stats').hidden = !review;
   $('fly-mode').setAttribute('aria-pressed', 'false');
