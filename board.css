@@ -65,7 +65,12 @@ a.button{text-decoration:none;display:inline-flex;align-items:center}
 #board-dialog{max-width:min(640px,94vw);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);padding:16px}
 #board-dialog::backdrop{background:#000b}
 #board-dialog h2{margin:0 0 6px}
-#board-dialog img{width:100%;border-radius:6px;display:block;margin:8px 0}
+#board-dialog img{width:100%;border-radius:6px;display:block;margin:8px 0;aspect-ratio:8/5;object-fit:cover;background:#0c1012}
+.gal{position:relative}
+.gal-btn{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:54px;border:0;border-radius:6px;background:#000a;color:#fff;font-size:30px;line-height:1;cursor:pointer}
+.gal-btn:hover,.gal-btn:focus-visible{background:#000d;outline:2px solid var(--accent)}
+.gal-btn.prev{left:8px}.gal-btn.next{right:8px}
+.gal-n{position:absolute;right:10px;bottom:10px;background:#000a;color:#fff;font-size:12px;padding:2px 7px;border-radius:10px}
 #board-dialog pre{white-space:pre-wrap;max-height:50vh;overflow:auto;background:#0c1012;padding:10px;border-radius:6px;font-size:13px}
 #board-dialog label{display:grid;gap:4px;margin:8px 0;font-size:14px}
 #board-dialog input,#board-dialog textarea{background:#0f1416;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:16px}
