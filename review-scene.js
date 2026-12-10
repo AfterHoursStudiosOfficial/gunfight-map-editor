@@ -59,6 +59,25 @@ function sceneResources(root) {
   return { geometries, materials, drawables, triangles, meshes };
 }
 
+function applyFaceoffColorGrade(materials) {
+  const strength = {value: 1};
+  for (const material of materials) {
+    material.onBeforeCompile = shader => {
+      shader.uniforms.faceoffGrade = strength;
+      shader.fragmentShader = 'uniform float faceoffGrade;\n' + shader.fragmentShader.replace(
+        '#include <colorspace_fragment>',
+        `#include <colorspace_fragment>
+        vec3 sourceColor = gl_FragColor.rgb;
+        float luminance = dot(sourceColor, vec3(0.2126, 0.7152, 0.0722));
+        vec3 saturated = mix(vec3(luminance), sourceColor, 1.10);
+        vec3 contrasted = clamp((saturated - 0.5) * 1.045 + 0.5, 0.0, 1.0);
+        gl_FragColor.rgb = mix(sourceColor, contrasted, faceoffGrade);`
+      );
+    };
+  }
+  return strength;
+}
+
 function disposeResources({ geometries, materials }) {
   const textures = new Set();
   const images = new Set();
@@ -298,6 +317,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
 
   const sky = hideSkyDome(root);
   const resources = sceneResources(root);
+  const faceoffGrade = view?.profile === 'faceoff' ? applyFaceoffColorGrade(resources.materials) : null;
   const renderables = resources.drawables.filter(({ object }) => !sky.has(object) &&
     (object.isMesh || object.isLine || object.isPoints));
   const bounds = cameraBounds(renderables, view);
@@ -315,7 +335,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const embeddedBoxes = view?.collisionBoxes ?? [];
   const hullMaterials = new Set();
   const hullMeshes = new Set();
-  const visibleLayers = {players: false, clutter: false, flags: true, crowd: true, scoreboard: true, kelp: true, hullKelpOnly: false};
+  const visibleLayers = {players: false, clutter: false, flags: true, crowd: true,
+    scoreboard: true, kelp: true, hullKelpOnly: false};
   const layers = new Map();
   const layersFound = new Set();
   const water = deepSix ? waterProjection(resources.materials) : null;
@@ -487,7 +508,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       const name = object.userData.name ?? object.name;
       const layerEnabled = layer === 'vacatedCrowdSeats' ? !visibleLayers.crowd :
         layer === 'kelp' && visibleLayers.hullKelpOnly ?
-        /\bhull kelp$/i.test(name) && !/outlying/i.test(name) : !layer || visibleLayers[layer];
+          /\bhull kelp$/i.test(name) && !/outlying/i.test(name) : !layer || visibleLayers[layer];
       object.visible = visible && layerEnabled && (!isolated || !selection.overlay && selection.members.has(object));
     }
     for (const roof of roofs) roof.node.visible = roof.visible && !cutaway &&
@@ -674,6 +695,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     },
     setLighting(mode) {
       const low = mode === 'low';
+      if (faceoffGrade) faceoffGrade.value = mode === 'studio' ? 1 : 0;
       scene.environmentIntensity = low ? .18 : .55;
       key.intensity = low ? .2 : 1.1;
       fill.intensity = low ? .5 : 1.25;
