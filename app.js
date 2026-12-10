@@ -101,10 +101,10 @@ function openMap(newMap, source = null) {
   return true;
 }
 
-async function showModel(blob, title, source, generation) {
+async function showModel(blob, title, source, generation, viewSettings) {
   const viewer = await createGlbViewer(blob, title, (message) => {
     if (spatial?.viewer === viewer) setStatus(message);
-  });
+  }, viewSettings);
   if (generation !== mapLoad) {
     viewer.dispose();
     return false;
@@ -242,6 +242,7 @@ function render() {
   $('model-viewport').hidden = !spatial;
   $('return-2d').hidden = !spatial;
   $('fly-mode').hidden = !spatial?.viewer.toggleFlight;
+  $('reset-model-view').hidden = !spatial?.viewer.resetCamera;
   $('fly-mode').setAttribute('aria-pressed', 'false');
   $('fullscreen-model').hidden = !spatial;
   const walkthrough = $('open-walkthrough');
@@ -493,7 +494,7 @@ async function loadSharedMap(choice, quiet = false) {
       setStatus('Downloading 3D model…');
       const blob = await result.response.blob();
       if (superseded()) return;
-      opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad);
+      opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad, result.view);
     } else {
       opened = openMap(result.map, source);
     }
@@ -607,6 +608,10 @@ $('fly-mode').addEventListener('click', () => {
   const button = $('fly-mode');
   const enabled = spatial?.viewer.toggleFlight?.(button.getAttribute('aria-pressed') !== 'true');
   button.setAttribute('aria-pressed', String(Boolean(enabled)));
+});
+$('reset-model-view').addEventListener('click', () => {
+  spatial?.viewer.resetCamera?.();
+  $('fly-mode').setAttribute('aria-pressed', 'false');
 });
 $('fullscreen-model').addEventListener('click', () => {
   $('canvas-wrap').requestFullscreen().catch(() => setStatus('Full screen is unavailable in this browser.'));

@@ -1,13 +1,15 @@
 const modelViewerUrl = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js';
 const maximumBytes = 100_000_000;
 const decoder = new TextDecoder();
+const encoder = new TextEncoder();
 const directions = new Set(['w', 'a', 's', 'd', 'q', 'e']);
+const orbitHint = 'Drag to orbit · scroll to zoom · right-drag to pan';
 
 function offset(theta, phi) {
   return [Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta)];
 }
 
-function freeFly(element, onStatus) {
+function freeFly(element, restoreCamera, onStatus) {
   let flight = null;
   const held = new Set();
   let dragging = false;
@@ -53,10 +55,8 @@ function freeFly(element, onStatus) {
       dragging = false;
       flight = null;
       element.setAttribute('camera-controls', '');
-      element.removeAttribute('min-camera-orbit');
-      element.removeAttribute('camera-orbit');
-      element.removeAttribute('camera-target');
-      onStatus('Drag to orbit · scroll to zoom · right-drag to pan');
+      restoreCamera();
+      onStatus(orbitHint);
     }
     return Boolean(flight);
   }
@@ -104,24 +104,68 @@ export async function validateGlb(blob) {
   return gltf;
 }
 
-export async function createGlbViewer(blob, label, onStatus) {
-  await validateGlb(blob);
+export async function prepareGlb(blob, view) {
+  const gltf = await validateGlb(blob);
+  if (!view?.hiddenNodes?.length) return blob;
+  if (blob.size !== view.sourceBytes || gltf.nodes?.length !== view.nodeCount) {
+    throw new Error('The hidden-object settings are for a different GLB export. Update the preview descriptor.');
+  }
+
+  const hidden = new Set(view.hiddenNodes);
+  const keep = (node) => !hidden.has(node);
+  // Detach hidden subtrees without renumbering animation, skin, or mesh references.
+  for (const scene of gltf.scenes) {
+    if (scene.nodes) scene.nodes = scene.nodes.filter(keep);
+  }
+  for (const node of gltf.nodes) {
+    if (node.children) node.children = node.children.filter(keep);
+  }
+
+  const oldJsonLength = new DataView(await blob.slice(12, 16).arrayBuffer()).getUint32(0, true);
+  const binary = blob.slice(20 + oldJsonLength);
+  const json = encoder.encode(JSON.stringify(gltf));
+  const padding = ' '.repeat((4 - json.length % 4) % 4);
+  const header = new DataView(new ArrayBuffer(20));
+  header.setUint32(0, 0x46546c67, true);
+  header.setUint32(4, 2, true);
+  header.setUint32(8, 20 + json.length + padding.length + binary.size, true);
+  header.setUint32(12, json.length + padding.length, true);
+  header.setUint32(16, 0x4e4f534a, true);
+  return new Blob([header.buffer, json, padding, binary], { type: 'model/gltf-binary' });
+}
+
+export async function createGlbViewer(blob, label, onStatus, view) {
+  const preview = await prepareGlb(blob, view);
   await import(modelViewerUrl);
   await customElements.whenDefined('model-viewer');
   const element = document.createElement('model-viewer');
-  const url = URL.createObjectURL(new Blob([blob], { type: 'model/gltf-binary' }));
+  const url = URL.createObjectURL(preview);
+  const camera = view?.camera;
+  function restoreCamera() {
+    element.cameraTarget = camera ? camera.target.map((value) => value + 'm').join(' ') : 'auto auto auto';
+    element.cameraOrbit = camera ? `${camera.orbit[0]}deg ${camera.orbit[1]}deg ${camera.orbit[2]}m` : '0deg 75deg 105%';
+    if (camera) element.setAttribute('min-camera-orbit', 'auto auto 0.05m');
+    else element.removeAttribute('min-camera-orbit');
+    if (element.loaded) element.jumpCameraToGoal();
+  }
+
   element.setAttribute('alt', label);
   element.setAttribute('camera-controls', '');
   element.setAttribute('touch-action', 'pan-y');
   element.setAttribute('interaction-prompt', 'none');
   element.setAttribute('loading', 'eager');
-  element.addEventListener('load', () => onStatus('Drag to orbit · scroll to zoom · right-drag to pan'));
+  element.addEventListener('load', () => onStatus(orbitHint));
   element.addEventListener('error', () => onStatus('The 3D model could not render. Check WebGL support and the GLB export.'));
+  restoreCamera();
   element.setAttribute('src', url);
-  const toggleFlight = freeFly(element, onStatus);
+  const toggleFlight = freeFly(element, restoreCamera, onStatus);
   return {
     element,
     toggleFlight,
+    resetCamera() {
+      toggleFlight(false);
+      restoreCamera();
+    },
     dispose() {
       toggleFlight(false);
       element.removeAttribute('src');

@@ -174,6 +174,7 @@ async function route(request, env) {
       'Content-Type': 'model/gltf-binary',
       'X-Gunfight-Map': result.file,
       'X-Gunfight-Revision': result.revision ?? '',
+      ...(result.view ? { 'X-Gunfight-View': JSON.stringify(result.view) } : {}),
     } });
   }
   return json(result);

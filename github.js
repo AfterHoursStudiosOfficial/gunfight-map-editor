@@ -12,6 +12,33 @@ const isPreview = (file) => file.endsWith('.preview.json');
 const formatPriority = (file) => isModel(file) ? 2 : isPreview(file) ? 1 : 0;
 const glbPath = /^[A-Za-z0-9_-][\w.-]*(?:\/[A-Za-z0-9_-][\w.-]*)*\.glb$/;
 
+function previewView(view) {
+  if (view === undefined) return null;
+  if (!view || typeof view !== 'object') throw new Error('Invalid 3D preview settings.');
+  const { camera, hiddenNodes, sourceBytes, nodeCount } = view;
+  const vector = (values, limits) => Array.isArray(values) && values.length === limits.length &&
+    Array.from(values).every((value, index) => Number.isFinite(value) &&
+      value >= limits[index][0] && value <= limits[index][1]);
+  const result = {};
+  if (camera !== undefined) {
+    if (!vector(camera?.target, Array(3).fill([-10_000, 10_000])) ||
+        !vector(camera?.orbit, [[-360, 360], [1, 179], [.05, 10_000]])) {
+      throw new Error('The preview camera needs a target in meters and a valid orbit.');
+    }
+    result.camera = { target: camera.target, orbit: camera.orbit };
+  }
+  if (hiddenNodes !== undefined) {
+    if (!Number.isInteger(sourceBytes) || sourceBytes < 20 || sourceBytes > 100_000_000 ||
+        !Number.isInteger(nodeCount) || nodeCount < 1 || nodeCount > 1_000_000 ||
+        !Array.isArray(hiddenNodes) || hiddenNodes.length > 128 ||
+        !hiddenNodes.every((id) => Number.isInteger(id) && id >= 0 && id < nodeCount)) {
+      throw new Error('Hidden preview nodes need valid indices and the size and node count of the source GLB.');
+    }
+    Object.assign(result, { hiddenNodes, sourceBytes, nodeCount });
+  }
+  return result;
+}
+
 export function walkthroughUrl(value) {
   if (typeof value !== 'string') return null;
   try {
@@ -98,9 +125,10 @@ export function privateLibrary(token) {
             return { format: 'walkthrough', file: candidate, url, revision: commit ?? result.sha };
           }
           if (typeof data?.model !== 'string' || !glbPath.test(data.model)) throw new Error('The preview must point to a GLB file in the same repository.');
+          const view = previewView(data.view);
           const model = await github(filePath(data.model, pinnedRef), { signal, allowMissing: true, raw: true });
           if (!model) throw new Error('The GLB listed in this map’s preview is missing.');
-          return { format: 'glb', file: candidate, response: model, revision: commit ?? result.sha };
+          return { format: 'glb', file: candidate, response: model, revision: commit ?? result.sha, view };
         }
         return { format: '2d', file: candidate, map: data, revision: commit ?? result.sha };
       }

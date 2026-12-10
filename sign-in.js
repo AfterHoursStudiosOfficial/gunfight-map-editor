@@ -25,6 +25,7 @@ export function sessionLibrary() {
           return {
             format: 'glb', file: response.headers.get('X-Gunfight-Map'),
             revision: response.headers.get('X-Gunfight-Revision'), response,
+            view: JSON.parse(response.headers.get('X-Gunfight-View')),
           };
         }
         const result = await response.json();

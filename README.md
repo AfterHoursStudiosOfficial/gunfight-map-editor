@@ -21,6 +21,8 @@ Use **Open GLB** to preview a local model, or publish a self-contained `maps/<ma
 
 The 3D view shows the geometry and textures exported into the GLB. It provides orbit, pan, zoom and keyboard free fly for review. Make edits in Codex or Godot, then push the updated GLB. Models downloaded through the GitHub Contents API must be under 100 MB and self-contained. If an original uses Git LFS or exceeds the limit, publish a smaller GLB preview alongside it. A map with both a GLB preview and a 2D plan appears once in the shared dropdown, with the 3D preview first.
 
+For models with sky domes, distant scenery, or enclosed interiors, a preview descriptor can include `view.camera` with a `target` of `[x, y, z]` in meters and an `orbit` of `[azimuth, polar angle, radius]` in degrees, degrees, and meters. **Reset camera** returns to this view. `view.hiddenNodes` can omit exported nodes from the browser preview by their zero-based glTF indices. When using it, include the GLB’s `view.sourceBytes` and `view.nodeCount`, and update all three when replacing the export. The original GLB stays in the repository.
+
 For a map with its own interactive walkthrough, its private preview descriptor can use `{"viewerUrl":"https://preview-host.example.ts.net/path/"}`. The embedded frame includes the original walkthrough controls, and **Open walkthrough** opens the same view directly. Each collaborator needs access to the preview host. Update the walkthrough at its own host and push a checkpoint on the map branch. **Refresh** also reloads the selected walkthrough.
 
 ## Website workflow
