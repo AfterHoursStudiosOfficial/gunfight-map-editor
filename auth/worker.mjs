@@ -142,7 +142,8 @@ function asset(path) {
   const [name, type] = assets.get(path);
   const source = bundledAssets?.[name];
   if (typeof source !== 'string') return json({ error: 'The editor build is unavailable. Try again shortly.' }, 502);
-  const body = path === '/' || path === '/board' || path === '/board.html' ? source.replace('<body>', '<body data-session-auth="true">') : source;
+  const body = path === '/' || path === '/board' || path === '/board.html'
+    ? source.replace(/<body\b([^>]*)>/i, '<body$1 data-session-auth="true">') : source;
   return new Response(body, { headers: { ...headers, 'Content-Type': type } });
 }
 

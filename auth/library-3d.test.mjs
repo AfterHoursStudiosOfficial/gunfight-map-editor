@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { isMapFilename, mapKey, privateLibrary } from '../github.js';
 import { sessionLibrary } from '../sign-in.js';
-import worker from './worker.mjs';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
+const runtimePath = join(tmpdir(), 'gunfight-worker-test-' + randomUUID() + '.mjs');
+let runtime;
+function builtWorker() {
+  runtime ??= (async () => {
+    await promisify(execFile)(process.execPath,[fileURLToPath(new URL('./build.mjs',import.meta.url)),runtimePath]);
+    return (await import(pathToFileURL(runtimePath).href)).default;
+  })();
+  return runtime;
+}
+after(async () => {
+  if (runtime) await unlink(runtimePath).catch(error => { if (error.code !== 'ENOENT') throw error; });
+});
 const entry = (name, sha = 'file-sha') => ({name, type:'file', sha});
 const revision = value => value.repeat(40);
 const branch = (key, sha) => ({ref:'refs/heads/map-draft/' + key, object:{sha}});
@@ -116,8 +134,27 @@ test('session library filters stale 2D listings and rejects stale 2D responses',
 });
 
 test('Worker no longer serves the removed 2D model module', async () => {
+  const worker = await builtWorker();
   const response = await worker.fetch(new Request('https://maps.example.test/model.js'),{
     SITE_ORIGIN:'https://maps.example.test',GITHUB_CLIENT_ID:'test',GITHUB_CLIENT_SECRET:'test',
   });
   assert.equal(response.status,404);
+});
+
+test('built Worker marks viewer and board pages as session-authenticated without losing body state', async () => {
+  const worker = await builtWorker();
+  for (const path of ['/', '/board', '/board.html']) {
+    const response = await worker.fetch(new Request('https://maps.example.test' + path),{
+      SITE_ORIGIN:'https://maps.example.test',
+    });
+    assert.equal(response.status,200,path);
+    const bodyTag = (await response.text()).match(/<body\b[^>]*>/i)?.[0];
+    assert.ok(bodyTag,'The built page has a body tag');
+    assert.match(bodyTag,/\bdata-session-auth="true"/,path + ' enables the signed-in library');
+    assert.equal((bodyTag.match(/\bdata-session-auth=/g) ?? []).length,1,path + ' has exactly one session marker');
+    if (path === '/') {
+      assert.match(bodyTag,/\bdata-view="review"/,'Initial 3D view is retained');
+      assert.match(bodyTag,/\bdata-tools-open="false"/,'Initial collapsed tools state is retained');
+    }
+  }
 });
