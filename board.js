@@ -14,6 +14,8 @@ const TIERS = ['focus', 'second', 'third', 'fourth'];
 const POINTS = { focus: 4, second: 3, third: 2, fourth: 1 };
 const WHERE = { menu: 'Main menu', hidden: 'Hidden', range: 'Range', retired: 'Retired', idea: 'Idea' };
 const $ = (id) => document.getElementById(id);
+const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>';
+const eye = (m) => `<button class="eye" type="button" data-eye aria-label="About ${esc(m.name)}">${EYE}</button>`;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let data = null; // { me, catalog, people, ideas, lists }
@@ -59,7 +61,7 @@ function tile(id, index, editable) {
   const label = (z) => ZONES[Z.indexOf(z)][3];
   return `<div class="tile${m.idea ? ' idea' : ''}" tabindex="0" data-id="${esc(id)}" aria-label="${esc(m.name)}">
     <div class="ph">${pic}<span class="rank">${index + 1}</span><span class="nm">${esc(m.name)}</span>${editable ? `<button class="grip" aria-label="Drag ${esc(m.name)}" tabindex="-1">⠿</button>` : ''}</div>
-    <div class="fx${m.special ? ' sp' : ''}" title="${esc(m.blurb || m.fx)}">${m.special ? '<b aria-hidden="true">★</b> ' : ''}${esc(m.fx)}</div>
+    <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b aria-hidden="true">★</b> ' : ''}${esc(m.fx)}</span></div>
     <div class="meta"><span class="chip">${WHERE[m.where] ?? ''}</span>${editable ? `<span class="mv">
       <button data-a="prev" aria-label="Move ${esc(m.name)} earlier">◀</button><button data-a="next" aria-label="Move ${esc(m.name)} later">▶</button>
       ${up ? `<button data-a="to" data-z="${up}" aria-label="Move to ${label(up)}">▲ ${label(up)}</button>` : ''}
@@ -86,7 +88,7 @@ function render() {
   const list = currentList();
   $('board-title').textContent = editable ? 'Your map board' : nameOf(view) + "'s map board";
   $('board-note').textContent = editable
-    ? 'Drag maps into tiers and put each tier in order. On a phone, drag by the ⠿ handle. ★ marks a special mechanic; hover the line under a name for more. Your list saves to GitHub.'
+    ? 'Drag maps into tiers and put each tier in order. On a phone, drag by the ⠿ handle. ★ marks a special mechanic; hover or tap the eye icon for the full description. Your list saves to GitHub.'
     : `You're looking at ${nameOf(view)}'s list. Only they can change it. Switch to your own list to edit yours, or open Compare to see where you agree.`;
   $('zones').className = editable ? '' : 'readonly';
   $('zones').innerHTML = ZONES.map(([z, title, note]) => `<section class="zone ${z}" data-zone="${z}" aria-labelledby="h-${z}">
@@ -113,7 +115,7 @@ function renderCompare() {
     const m = items.get(r.id);
     return `<div class="tile${m.idea ? ' idea' : ''}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
       <div class="heatbar"></div><div class="ph">${m.idea ? '' : `<img src="/api/board/thumb/${esc(r.id)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
-      <div class="fx${m.special ? ' sp' : ''}">${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</div>
+      <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</span></div>
       <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
       ${people.length > 1 && r.spread >= 3 ? '<div class="split">Big split</div>' : ''}</div>`;
   };
@@ -181,6 +183,9 @@ function move(id, zone, index) {
 
 // Clicks on tiles
 document.addEventListener('click', (event) => {
+  const eyeButton = event.target.closest('[data-eye]');
+  if (eyeButton) { if (tipFor === eyeButton) hideTip(); else showTip(eyeButton); return; }
+  if (tipFor) hideTip();
   const tab = event.target.closest('#who button');
   if (tab) { view = tab.dataset.v; render(); return; }
   if (event.target.closest('#add-idea')) return addIdea();
@@ -203,6 +208,33 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if ((event.key === 'Enter' || event.key === ' ') && event.target.classList?.contains('tile')) { event.preventDefault(); openItem(event.target.dataset.id); }
 });
+
+// Eye icon: hover or focus shows the full description; tap toggles it on touch screens.
+const tip = document.createElement('div');
+tip.className = 'eye-tip';
+tip.setAttribute('role', 'tooltip');
+tip.hidden = true;
+document.body.append(tip);
+let tipFor = null;
+function showTip(button) {
+  const m = items.get(button.closest('.tile').dataset.id);
+  tip.innerHTML = `<strong>${esc(m.name)}</strong>${m.idea ? '<span class="hint">Map idea' + (m.by ? ' · added by ' + esc(nameOf(m.by)) : '') + '</span>' : `<span class="hint">${WHERE[m.where] ?? ''}</span>`}
+    <p><b>${m.special ? '★ ' : ''}${esc(m.fx)}</b></p><p>${esc(m.blurb || 'No description yet.')}</p>`;
+  tip.hidden = false;
+  const r = button.getBoundingClientRect(), w = Math.min(340, innerWidth - 16);
+  tip.style.width = w + 'px';
+  tip.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  const h = tip.offsetHeight;
+  tip.style.top = (r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + 'px';
+  tipFor = button;
+}
+function hideTip() { tip.hidden = true; tipFor = null; }
+document.addEventListener('pointerover', (event) => { const b = event.target.closest?.('[data-eye]'); if (b && event.pointerType !== 'touch') showTip(b); });
+document.addEventListener('pointerout', (event) => { const b = event.target.closest?.('[data-eye]'); if (b && !b.contains(event.relatedTarget) && event.pointerType !== 'touch') hideTip(); });
+document.addEventListener('focusin', (event) => { if (event.target.matches?.('[data-eye]')) showTip(event.target); });
+document.addEventListener('focusout', (event) => { if (event.target.matches?.('[data-eye]')) hideTip(); });
+addEventListener('scroll', hideTip, { passive: true });
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hideTip(); });
 
 function dialog(html) {
   const d = $('board-dialog');
@@ -264,7 +296,7 @@ function copyList() {
 // Pointer drag: mouse or pen anywhere on a tile, touch by the grip.
 let drag = null, suppress = false, scrollSpeed = 0, scrollFrame = 0;
 document.addEventListener('pointerdown', (event) => {
-  if (view !== data?.me || event.button !== 0 || event.target.closest('.mv')) return;
+  if (view !== data?.me || event.button !== 0 || event.target.closest('.mv,[data-eye]')) return;
   const t = event.target.closest('#zones .tile');
   if (!t) return;
   const grip = Boolean(event.target.closest('.grip'));
