@@ -274,6 +274,16 @@ function checkedDelta(part) {
   return delta;
 }
 
+function transformCollisionBox(record, delta) {
+  const bounds = new THREE.Box3(
+    new THREE.Vector3().fromArray(record.min),
+    new THREE.Vector3().fromArray(record.max)
+  ).applyMatrix4(delta);
+  record.min = bounds.min.toArray();
+  record.max = bounds.max.toArray();
+  for (const child of record.sub ?? []) transformCollisionBox(child, delta);
+}
+
 function updateCollision(result) {
   const layout = result.nodes.find(n=>n.extras?.gunfight)?.extras.gunfight;
   model.updateMatrixWorld(true);
@@ -281,11 +291,7 @@ function updateCollision(result) {
     if (!part.boxes.length || part.baseWorld.equals(part.object.matrixWorld)) continue;
     const delta = checkedDelta(part);
     for (const i of part.boxes) {
-      const record = layout.collision[i];
-      const box = new THREE.Box3(new THREE.Vector3().fromArray(record.min),new THREE.Vector3().fromArray(record.max));
-      box.applyMatrix4(delta);
-      record.min = box.min.toArray();
-      record.max = box.max.toArray();
+      transformCollisionBox(layout.collision[i], delta);
     }
   }
 }
