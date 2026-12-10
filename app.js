@@ -253,6 +253,7 @@ function render() {
   $('view-label').textContent = spatial ? '3D view' : 'Top view';
   $('canvas-zoom').hidden = Boolean(spatial);
   $('snap-control').hidden = Boolean(spatial);
+  $('map-properties').hidden = Boolean(spatial);
   for (const id of ['save-map', 'export-map', 'name', 'width', 'height', 'description']) $(id).disabled = Boolean(spatial);
   if (spatial) {
     $('undo').disabled = true;
