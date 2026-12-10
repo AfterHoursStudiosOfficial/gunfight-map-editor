@@ -1,8 +1,11 @@
 name = "gunfight-map-editor"
-main = "auth/worker.mjs"
+main = "auth/dist/worker.mjs"
 compatibility_date = "2026-12-09"
 keep_vars = true
 workers_dev = true
+
+[build]
+command = "node auth/build.mjs auth/dist/worker.mjs"
 
 [vars]
 SITE_ORIGIN = "https://gunfight-map-editor.joewels99.workers.dev"

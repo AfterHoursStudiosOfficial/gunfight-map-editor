@@ -1,6 +1,6 @@
 import { isMapFilename, mapKey, privateLibrary } from '../github.js';
 
-const pages = 'https://afterhoursstudiosofficial.github.io/gunfight-map-editor/';
+const bundledAssets = null;
 const github = 'https://github.com';
 const repositoryId = '1490564944';
 const sessionCookie = '__Host-gunfight-session';
@@ -104,7 +104,7 @@ async function finishSignIn(request, url, env) {
     return redirect('/?auth=retry', [expired]);
   }
   const result = await fetch(github + '/login/oauth/access_token', {
-    method: 'POST', redirect: 'error',
+    method: 'POST', redirect: 'manual',
     headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code,
@@ -126,16 +126,12 @@ async function finishSignIn(request, url, env) {
   return redirect(login.file ? '/?map=' + encodeURIComponent(login.file) : '/', [expired, session]);
 }
 
-async function asset(path) {
+function asset(path) {
   const [name, type] = assets.get(path);
-  const source = await fetch(pages + name, { redirect: 'error' });
-  if (!source.ok) return json({ error: 'The editor build is unavailable. Try again shortly.' }, 502);
-  if (path === '/') {
-    const html = await source.text();
-    return new Response(html.replace('<body>', '<body data-session-auth="true">'),
-      { headers: { ...headers, 'Content-Type': type } });
-  }
-  return new Response(source.body, { headers: { ...headers, 'Content-Type': type } });
+  const source = bundledAssets?.[name];
+  if (typeof source !== 'string') return json({ error: 'The editor build is unavailable. Try again shortly.' }, 502);
+  const body = path === '/' ? source.replace('<body>', '<body data-session-auth="true">') : source;
+  return new Response(body, { headers: { ...headers, 'Content-Type': type } });
 }
 
 async function route(request, env) {

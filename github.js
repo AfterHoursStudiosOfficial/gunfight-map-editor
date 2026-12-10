@@ -29,7 +29,8 @@ export function privateLibrary(token) {
   async function github(path, { signal, allowMissing = false, raw = false } = {}) {
     const response = await fetch(apiRoot + path, {
       headers: { Authorization: 'Bearer ' + token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' },
-      redirect: 'error', cache: 'no-store', credentials: 'omit', signal,
+      redirect: 'manual', cache: 'no-store', signal,
+      ...(typeof window === 'object' ? { credentials: 'omit' } : {}),
     });
     if (response.status === 404 && allowMissing) return null;
     if (response.status === 401) throw new Error('GitHub rejected this token. Connect again with a valid one.');
