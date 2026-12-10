@@ -51,12 +51,16 @@ function normalise(list) {
   return out;
 }
 const hasPic = (m) => !m.idea || m.image;
-const picUrl = (id, n) => `/api/board/thumb/${encodeURIComponent(id)}${n ? '-' + (n + 1) : ''}`;
+const picUrl = (id, n) => {
+  const name = id + (n ? '-' + (n + 1) : '');
+  const v = data?.thumbs?.[name];
+  return `/api/board/thumb/${encodeURIComponent(name)}${v ? '?v=' + v : ''}`;
+};
 const zoneOf = (list, id) => Z.find((z) => list[z].includes(id));
 
 function tile(id, index, editable) {
   const m = items.get(id);
-  const pic = !hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(id)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
+  const pic = !hasPic(m) ? '' : `<img src="${picUrl(id, 0)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
   const k = Z.indexOf(zoneOf(currentList(), id));
   const up = TIERS[k - 1] ?? (k === 4 || k === 5 ? 'fourth' : null);
   const down = k < 3 ? Z[k + 1] : k === 3 ? (m.idea ? 'ideas' : 'bulk') : null;
@@ -116,7 +120,7 @@ function renderCompare() {
   const card = (r) => {
     const m = items.get(r.id);
     return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
-      <div class="heatbar"></div><div class="ph">${!hasPic(m) ? '' : `<img src="/api/board/thumb/${esc(r.id)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
+      <div class="heatbar"></div><div class="ph">${!hasPic(m) ? '' : `<img src="${picUrl(r.id, 0)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
       <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</span></div>
       <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
       ${people.length > 1 && r.spread >= 3 ? '<div class="split">Big split</div>' : ''}</div>`;

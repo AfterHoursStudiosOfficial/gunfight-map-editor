@@ -313,12 +313,18 @@ async function boardRoute(request, url, env) {
     const me = (await gh(token, 'https://api.github.com/user')).login;
     if (request.method === 'GET' && path === '/api/board') {
       const ref = await boardRef(token);
-      const [catalog, people, ideas, dir] = await Promise.all([
+      const [catalog, people, ideas, dir, thumbDir] = await Promise.all([
         readJson(token, 'board/catalog.json', 'main'),
         readJson(token, 'board/people.json', 'main'),
         readJson(token, 'board/ideas.json', ref),
         gh(token, contentPath('board/lists', ref), { allowMissing: true }),
+        gh(token, contentPath('board/thumbs', 'main'), { allowMissing: true }),
       ]);
+      // Picture versions, so a replaced picture is fetched again instead of served from cache.
+      const thumbs = {};
+      for (const item of Array.isArray(thumbDir) ? thumbDir : []) {
+        if (item.type === 'file' && item.sha && /^[a-z0-9-]+\.webp$/.test(item.name)) thumbs[item.name.slice(0, -5)] = String(item.sha).slice(0, 10);
+      }
       // Curated ideas (pictures, edits) live on main; ideas added from the board live on the
       // save branch. Show main's version of an idea, then any the branch adds.
       const mainIdeas = ref === 'main' ? null : await readJson(token, 'board/ideas.json', 'main');
@@ -336,7 +342,7 @@ async function boardRoute(request, url, env) {
           const result = await readJson(token, 'board/lists/' + item.name, ref);
           if (result && loginPattern.test(login)) lists[login] = { ...cleanList(result.data), t: Number(result.data.t) || 0, by: login };
         }));
-      return json({ me, branch: ref, catalog: catalog?.data ?? null, people: people?.data ?? {}, ideas: ideaList, lists });
+      return json({ me, branch: ref, catalog: catalog?.data ?? null, people: people?.data ?? {}, ideas: ideaList, lists, thumbs });
     }
     if (request.method === 'PUT' && path === '/api/board/list') {
       const body = await readBody(request);
