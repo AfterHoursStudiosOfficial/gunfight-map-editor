@@ -8,6 +8,7 @@ const ZONES = [
   ['fourth', 'Fourth maps', 'Fourth tier.', '4th'],
   ['bulk', 'Bulk maps', 'Every other map.', 'Bulk'],
   ['ideas', 'Map ideas', 'Maps nobody has built yet: a name and the special thing. Drag one up into a tier if you want it made.', 'Ideas'],
+  ['trash', 'Trash bin', 'Maps and ideas you want gone. Drag one here to reject it; drag it out to bring it back.', 'Trash'],
 ];
 const Z = ZONES.map((zone) => zone[0]);
 const TIERS = ['focus', 'second', 'third', 'fourth'];
@@ -62,8 +63,9 @@ function tile(id, index, editable) {
   const m = items.get(id);
   const pic = !hasPic(m) ? '' : `<img src="${picUrl(id, 0)}" alt="" loading="lazy" decoding="async" width="400" height="250">`;
   const k = Z.indexOf(zoneOf(currentList(), id));
-  const up = TIERS[k - 1] ?? (k === 4 || k === 5 ? 'fourth' : null);
-  const down = k < 3 ? Z[k + 1] : k === 3 ? (m.idea ? 'ideas' : 'bulk') : null;
+  const home = m.idea ? 'ideas' : 'bulk';
+  const up = TIERS[k - 1] ?? (k === 4 || k === 5 ? 'fourth' : k === 6 ? home : null);
+  const down = k < 3 ? Z[k + 1] : k === 3 ? home : k === 4 || k === 5 ? 'trash' : null;
   const label = (z) => ZONES[Z.indexOf(z)][3];
   return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(id)}" aria-label="${esc(m.name)}">
     <div class="ph">${pic}<span class="rank">${index + 1}</span><span class="nm">${esc(m.name)}</span>${editable ? `<button class="grip" aria-label="Drag ${esc(m.name)}" tabindex="-1">⠿</button>` : ''}</div>
@@ -122,7 +124,7 @@ function renderCompare() {
     return `<div class="tile${hasPic(m) ? '' : ' idea'}" tabindex="0" data-id="${esc(r.id)}" style="--heat:${color(r.heat)}">
       <div class="heatbar"></div><div class="ph">${!hasPic(m) ? '' : `<img src="${picUrl(r.id, 0)}" alt="" loading="lazy" width="400" height="250">`}<span class="nm">${esc(m.name)}</span></div>
       <div class="fx${m.special ? ' sp' : ''}">${eye(m)}<span>${m.special ? '<b>★</b> ' : ''}${esc(m.fx)}</span></div>
-      <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
+      <div class="votes">${r.tiers.map((z, i) => `<span class="vote t${POINTS[z] ? 5 - POINTS[z] : 0}${z === 'trash' ? ' trash' : ''}">${esc(nameOf(people[i]))}: ${z ? ZONES[Z.indexOf(z)][3] : '–'}</span>`).join('')}</div>
       ${people.length > 1 && r.spread >= 3 ? '<div class="split">Big split</div>' : ''}</div>`;
   };
   const groups = [
@@ -200,7 +202,7 @@ document.addEventListener('click', (event) => {
   if (b && view === data.me) {
     const id = b.closest('.tile').dataset.id;
     const z = zoneOf(mine, id), i = mine[z].indexOf(id);
-    if (b.dataset.a === 'to') move(id, b.dataset.z, b.dataset.z === 'bulk' || b.dataset.z === 'ideas' ? 0 : undefined);
+    if (b.dataset.a === 'to') move(id, b.dataset.z, ['bulk', 'ideas', 'trash'].includes(b.dataset.z) ? 0 : undefined);
     else if (b.dataset.a === 'prev') { if (!i) return; move(id, z, i - 1); }
     else { if (i >= mine[z].length - 1) return; move(id, z, i + 1); }
     render(); changed(id);

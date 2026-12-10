@@ -203,7 +203,7 @@ const boardBranch = 'map-board';
 const boardRepo = 'https://api.github.com/repos/AfterHoursStudiosOfficial/GunFight-Maps';
 const loginPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const itemId = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const boardZones = ['focus', 'second', 'third', 'fourth', 'bulk', 'ideas'];
+const boardZones = ['focus', 'second', 'third', 'fourth', 'bulk', 'ideas', 'trash'];
 
 async function gh(token, path, { method = 'GET', body, raw = false, allowMissing = false } = {}) {
   const response = await fetch(path.startsWith('https:') ? path : boardRepo + path, {
