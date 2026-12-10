@@ -15,12 +15,13 @@ const assets = new Map([
   ['/github.js', ['github.js', 'text/javascript; charset=utf-8']],
   ['/sign-in.js', ['sign-in.js', 'text/javascript; charset=utf-8']],
   ['/viewer-3d.js', ['viewer-3d.js', 'text/javascript; charset=utf-8']],
+  ['/review-scene.js', ['review-scene.js', 'text/javascript; charset=utf-8']],
 ]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const headers = {
   'Cache-Control': 'private, no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-7v//oCxXAqFstrYiMQqrjtK9IVdiwRhit5ZQLpcgC3I=' https://cdn.jsdelivr.net/npm/three@0.180.0/; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://cdn.jsdelivr.net/npm/three@0.180.0/; worker-src blob:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
 };

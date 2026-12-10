@@ -88,3 +88,144 @@ dialog p{margin:0 0 12px}
 @media(max-width:1050px){.workbench{grid-template-columns:190px minmax(300px,1fr) 200px}.canvas-actions{justify-content:flex-end}.section{padding-inline:12px}}
 @media(max-width:790px){.workbench{grid-template-columns:170px minmax(0,1fr)}.inspector{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);border-left:0}.inspector .sidebar-footer{grid-column:1/-1}.canvas-wrap{min-height:450px}}
 @media(max-width:520px){.topbar{padding:10px;align-items:flex-start}.header-actions{justify-content:flex-end}.workbench{display:flex;flex-direction:column}.workspace{order:-1}.canvas-header{padding:12px}.canvas-header h1{font-size:24px}.canvas-wrap{margin-inline:8px;min-height:360px}.canvas-footer{padding-inline:8px}.sidebar{display:grid;grid-template-columns:1fr 1fr}.sidebar .sidebar-footer{grid-column:1/-1}.object-list{max-height:150px}.inspector{border-top:1px solid var(--line)}}
+#model-viewport .review-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.repo-menu > summary, .review-panel > summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.repo-menu .repo-actions { margin: 8px 0; }
+.repo-menu:has(+ #load-example) { margin-bottom: 10px; }
+.review-panel[open] > summary { margin-bottom: 13px; }
+.review-buttons { display: flex; gap: 7px; margin: 0 0 13px; }
+.review-buttons button { flex: 1; }
+.review-option { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+.review-option:has(:disabled) { color: var(--muted); }
+.review-selection { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); }
+.review-selection-header { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+.review-selection h2 { margin: 0; font-size: 13px; }
+.review-selection p { color: var(--muted); margin: 4px 0 3px; font-size: 13px; overflow-wrap: anywhere; }
+
+body:is([data-view=review], [data-view=walkthrough]) {
+  height: 100dvh;
+  overflow: hidden;
+  --overlay: #131b23f2;
+  --overlay-border: #95afc435;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .topbar {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto;
+  min-height: 63px;
+  padding: 12px clamp(12px, 2.3vw, 32px);
+  border: 0;
+  background: linear-gradient(#0b111bea, #0b111b00);
+  pointer-events: none;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .topbar :is(button, a) { pointer-events: auto; }
+body:is([data-view=review], [data-view=walkthrough]) :is(#new-map, #import-map, #save-map, #load-example, .editor-only, .inspector, .canvas-corner, #undo, #redo, #export-map) {
+  display: none;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) :is(.workbench, .workspace, .canvas-wrap) {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  display: block;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .canvas-header {
+  position: absolute;
+  inset: 67px clamp(12px, 2.3vw, 32px) auto;
+  z-index: 2;
+  align-items: flex-start;
+  padding: 0;
+  pointer-events: none;
+  text-shadow: 0 2px 14px #070b12;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .canvas-header h1 {
+  font-size: clamp(25px, 3vw, 43px);
+  text-transform: capitalize;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .canvas-actions :is(button, a) { pointer-events: auto; }
+
+body:is([data-view=review], [data-view=walkthrough]) .sidebar {
+  position: absolute;
+  display: block;
+  z-index: 3;
+  left: clamp(12px, 2.3vw, 32px);
+  top: 145px;
+  width: min(275px, 44vw);
+  max-height: calc(100dvh - 186px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #687789 transparent;
+  border: 1px solid var(--overlay-border);
+  border-radius: 14px;
+  background: var(--overlay);
+  box-shadow: 0 10px 30px #070d193a;
+}
+
+body:is([data-view=review], [data-view=walkthrough]) .sidebar .section { padding: 13px; }
+body:is([data-view=review], [data-view=walkthrough]) .sidebar .section-heading { margin-bottom: 8px; }
+body:is([data-view=review], [data-view=walkthrough]) .sidebar .field { margin-bottom: 8px; }
+body:is([data-view=review], [data-view=walkthrough]) .sidebar-footer { padding: 10px 13px; gap: 4px; }
+body:is([data-view=review], [data-view=walkthrough]) :is(.repo-menu, #repo-state, .sidebar-footer a) { font-size: 12px; }
+body:is([data-view=review], [data-view=walkthrough]) .repo-menu:has(+ #load-example) { margin-bottom: 0; }
+
+body:is([data-view=review], [data-view=walkthrough]) .canvas-footer {
+  position: absolute;
+  z-index: 2;
+  bottom: 12px;
+  right: clamp(12px, 2.3vw, 32px);
+  max-width: min(58vw, 680px);
+  pointer-events: none;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: #edf1f5;
+  background: #0c131de8;
+  font-size: 12px;
+}
+
+.review-stats {
+  position: absolute;
+  z-index: 2;
+  top: 111px;
+  right: clamp(12px, 2.3vw, 32px);
+  background: var(--overlay);
+  border: 1px solid var(--overlay-border);
+  border-radius: 7px;
+  padding: 6px 9px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+body[data-view=walkthrough] .canvas-wrap { top: 62px; }
+body[data-view=walkthrough] .canvas-header { justify-content: flex-end; }
+body[data-view=walkthrough] .canvas-header > div:first-child { display: none; }
+body[data-view=walkthrough] .sidebar { top: auto; left: auto; right: 14px; bottom: 50px; }
+
+@media (max-width: 650px) {
+  body:is([data-view=review], [data-view=walkthrough]) .sidebar { width: clamp(170px, 44vw, 275px); top: 122px; max-height: calc(100dvh - 178px); }
+  body[data-view=walkthrough] .sidebar { top: auto; }
+  body:is([data-view=review], [data-view=walkthrough]) .sidebar .section { padding: 9px; }
+  .review-buttons { flex-wrap: wrap; }
+  .review-stats { top: 108px; max-width: 40vw; text-align: right; }
+}

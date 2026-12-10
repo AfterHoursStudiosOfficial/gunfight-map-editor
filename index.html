@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Build and review original GunFight levels.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-7v//oCxXAqFstrYiMQqrjtK9IVdiwRhit5ZQLpcgC3I=' https://cdn.jsdelivr.net/npm/three@0.180.0/; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com https://cdn.jsdelivr.net/npm/three@0.180.0/; worker-src blob:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>GunFight Map Editor</title>
   <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -17,29 +18,48 @@
       <button id="new-map" class="button">New map</button>
       <button id="import-map" class="button">Import JSON</button>
       <button id="import-model" class="button">Open GLB</button>
-      <button id="return-2d" class="button" hidden>Return to 2D</button>
+      <button id="return-2d" class="button" hidden>2D tools</button>
       <button id="save-map" class="button primary">Save draft</button>
     </div>
   </header>
   <main class="workbench">
     <aside class="sidebar" aria-label="Map library and tools">
-      <div class="section">
+      <div class="section library-panel">
         <div class="section-heading"><h2>Shared maps</h2><button class="text-button" id="connect-github">Connect</button></div>
         <label class="field">Map<select id="map-select" disabled><option value="">Connect to load maps</option></select></label>
         <p id="repo-state" class="hint" aria-live="polite">Open the private GitHub repo to see the latest shared maps.</p>
-        <div class="repo-actions">
-          <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/tree/main/maps" target="_blank" rel="noopener noreferrer">Maps on GitHub ↗</a>
-          <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/pulls" target="_blank" rel="noopener noreferrer">Map drafts ↗</a>
-          <button class="text-button" id="disconnect-github" hidden>Disconnect</button>
-          <a class="text-button" id="latest-map" hidden target="_blank" rel="noopener noreferrer"></a>
-        </div>
+        <details class="repo-menu">
+          <summary>Repository links</summary>
+          <div class="repo-actions">
+            <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/tree/main/maps" target="_blank" rel="noopener noreferrer">Maps on GitHub ↗</a>
+            <a class="text-button" href="https://github.com/AfterHoursStudiosOfficial/GunFight-Maps/pulls" target="_blank" rel="noopener noreferrer">Map drafts ↗</a>
+            <button class="text-button" id="disconnect-github" hidden>Disconnect</button>
+            <a class="text-button" id="latest-map" hidden target="_blank" rel="noopener noreferrer"></a>
+          </div>
+        </details>
         <button id="load-example" class="map-choice" type="button"><span class="map-icon">◇</span><span><strong>Example floor plan</strong><small>Practice map</small></span></button>
       </div>
-      <div class="section">
+      <details open class="section review-panel" id="review-controls" hidden>
+        <summary>3D controls</summary>
+        <label class="field">View<select id="survey-view"><option value="overview">Overview</option><option value="start">Starting view</option></select></label>
+        <div class="review-buttons">
+          <button id="fly-mode" class="button compact" aria-pressed="false">Free fly</button>
+          <button id="reset-model-view" class="button compact">Reset camera</button>
+        </div>
+        <label class="field">Lighting<select id="review-lighting"><option value="studio">Studio</option><option value="low">Low light</option></select></label>
+        <label class="review-option" id="roof-option"><input type="checkbox" id="cutaway"> Hide roof</label>
+        <label class="review-option"><input type="checkbox" id="wireframe"> Wireframe</label>
+        <div class="review-selection">
+          <div class="review-selection-header"><h2>Selection</h2><button type="button" class="text-button" id="clear-review-selection" hidden>Clear</button></div>
+          <p id="review-selected" aria-live="polite">Click an item to inspect it.</p>
+          <label class="review-option"><input type="checkbox" id="isolate-review" disabled> Isolate selection</label>
+        </div>
+      </details>
+      <div class="section editor-only">
         <div class="section-heading"><h2>Tools</h2></div>
         <div id="tools" class="tools"></div>
       </div>
-      <div class="section">
+      <div class="section editor-only">
         <div class="section-heading"><h2>Objects</h2><span id="object-count" class="count">0</span></div>
         <ul id="objects" class="items object-list"></ul>
       </div>
@@ -55,8 +75,6 @@
           <button id="undo" class="button compact" title="Undo">Undo</button>
           <button id="redo" class="button compact" title="Redo">Redo</button>
           <button id="export-map" class="button compact">Export JSON</button>
-          <button id="fly-mode" class="button compact" aria-pressed="false" hidden>Free fly</button>
-          <button id="reset-model-view" class="button compact" hidden>Reset camera</button>
           <button id="fullscreen-model" class="button compact" hidden>Full screen</button>
           <a id="open-walkthrough" class="button compact" target="_blank" rel="noopener noreferrer" hidden>Open walkthrough ↗</a>
         </div>
@@ -75,6 +93,7 @@
         <span id="canvas-status" role="status"></span>
         <label id="snap-control"><input type="checkbox" id="snap" checked> Snap to grid</label>
       </div>
+      <div id="review-stats" class="review-stats" hidden></div>
     </section>
     <aside class="inspector" aria-label="Map properties">
       <div id="map-properties" class="section">

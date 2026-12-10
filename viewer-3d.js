@@ -1,89 +1,6 @@
-const modelViewerUrl = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js';
 const maximumBytes = 100_000_000;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-const directions = new Set(['w', 'a', 's', 'd', 'q', 'e']);
-const orbitHint = 'Drag to orbit · scroll to zoom · right-drag to pan';
-
-function offset(theta, phi) {
-  return [Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta)];
-}
-
-function freeFly(element, restoreCamera, onStatus) {
-  let flight = null;
-  const held = new Set();
-  let dragging = false;
-
-  function update(time) {
-    if (!flight) return;
-    const step = Math.min((time - flight.time) / 1000, .05) * flight.speed;
-    flight.time = time;
-    const forward = Number(held.has('w')) - Number(held.has('s'));
-    const side = Number(held.has('d')) - Number(held.has('a'));
-    const lift = Number(held.has('e')) - Number(held.has('q'));
-    const theta = flight.theta;
-    const phi = flight.phi;
-    if (held.size || flight.moved) {
-      const direction = offset(theta, phi);
-      flight.position[0] += step * (side * Math.cos(theta) - forward * direction[0]);
-      flight.position[1] += step * (lift - forward * direction[1]);
-      flight.position[2] += step * (-side * Math.sin(theta) - forward * direction[2]);
-      element.cameraTarget = flight.position.map((value, index) => (value - flight.radius * direction[index]) + 'm').join(' ');
-      element.cameraOrbit = theta + 'rad ' + phi + 'rad ' + flight.radius + 'm';
-      element.jumpCameraToGoal();
-      flight.moved = false;
-    }
-    flight.frame = requestAnimationFrame(update);
-  }
-
-  function toggle(enable) {
-    if (enable && !flight && element.loaded) {
-      const { theta, phi, radius } = element.getCameraOrbit();
-      const { x, y, z } = element.getCameraTarget();
-      const direction = offset(theta, phi);
-      flight = { theta, phi, position: [x, y, z].map((value, i) => value + radius * direction[i]),
-        speed: Math.max(1, radius * .26), radius: Math.max(.03, radius * .0005), time: performance.now(), moved: true };
-      element.removeAttribute('camera-controls');
-      element.setAttribute('min-camera-orbit', 'auto auto 0.01m');
-      element.tabIndex = 0;
-      element.focus();
-      flight.frame = requestAnimationFrame(update);
-      onStatus('Drag to look · W A S D to move · Q / E down and up');
-    } else if (!enable && flight) {
-      cancelAnimationFrame(flight.frame);
-      held.clear();
-      dragging = false;
-      flight = null;
-      element.setAttribute('camera-controls', '');
-      restoreCamera();
-      onStatus(orbitHint);
-    }
-    return Boolean(flight);
-  }
-
-  element.addEventListener('pointerdown', (event) => {
-    if (!flight || event.button !== 0) return;
-    dragging = true;
-    element.setPointerCapture(event.pointerId);
-  });
-  element.addEventListener('pointerup', () => { dragging = false; });
-  element.addEventListener('lostpointercapture', () => { dragging = false; });
-  element.addEventListener('pointermove', (event) => {
-    if (!flight || !dragging) return;
-    flight.theta -= event.movementX * .004;
-    flight.phi = Math.max(.01, Math.min(Math.PI - .01, flight.phi - event.movementY * .004));
-    flight.moved = true;
-  });
-  element.addEventListener('keydown', (event) => {
-    const key = event.key.toLowerCase();
-    if (!flight || !directions.has(key)) return;
-    event.preventDefault();
-    held.add(key);
-  });
-  element.addEventListener('keyup', (event) => held.delete(event.key.toLowerCase()));
-  element.addEventListener('blur', () => held.clear());
-  return toggle;
-}
 
 export async function validateGlb(blob) {
   if (blob.size < 20 || blob.size > maximumBytes) {
@@ -104,8 +21,8 @@ export async function validateGlb(blob) {
   return gltf;
 }
 
-export async function prepareGlb(blob, view) {
-  const gltf = await validateGlb(blob);
+export async function prepareGlb(blob, view, gltf) {
+  gltf ??= await validateGlb(blob);
   if (!view?.hiddenNodes?.length) return blob;
   if (blob.size !== view.sourceBytes || gltf.nodes?.length !== view.nodeCount) {
     throw new Error('The hidden-object settings are for a different GLB export. Update the preview descriptor.');
@@ -134,45 +51,11 @@ export async function prepareGlb(blob, view) {
   return new Blob([header.buffer, json, padding, binary], { type: 'model/gltf-binary' });
 }
 
-export async function createGlbViewer(blob, label, onStatus, view) {
-  const preview = await prepareGlb(blob, view);
-  await import(modelViewerUrl);
-  await customElements.whenDefined('model-viewer');
-  const element = document.createElement('model-viewer');
-  const url = URL.createObjectURL(preview);
-  const camera = view?.camera;
-  function restoreCamera() {
-    element.cameraTarget = camera ? camera.target.map((value) => value + 'm').join(' ') : 'auto auto auto';
-    element.cameraOrbit = camera ? `${camera.orbit[0]}deg ${camera.orbit[1]}deg ${camera.orbit[2]}m` : '0deg 75deg 105%';
-    if (camera) element.setAttribute('min-camera-orbit', 'auto auto 0.05m');
-    else element.removeAttribute('min-camera-orbit');
-    if (element.loaded) element.jumpCameraToGoal();
-  }
-
-  element.setAttribute('alt', label);
-  element.setAttribute('camera-controls', '');
-  element.setAttribute('touch-action', 'pan-y');
-  element.setAttribute('interaction-prompt', 'none');
-  element.setAttribute('loading', 'eager');
-  element.addEventListener('load', () => onStatus(orbitHint));
-  element.addEventListener('error', () => onStatus('The 3D model could not render. Check WebGL support and the GLB export.'));
-  restoreCamera();
-  element.setAttribute('src', url);
-  const toggleFlight = freeFly(element, restoreCamera, onStatus);
-  return {
-    element,
-    toggleFlight,
-    resetCamera() {
-      toggleFlight(false);
-      restoreCamera();
-    },
-    dispose() {
-      toggleFlight(false);
-      element.removeAttribute('src');
-      element.remove();
-      URL.revokeObjectURL(url);
-    },
-  };
+export async function createGlbViewer(blob, label, onStatus, view, onSelection) {
+  const document = await validateGlb(blob);
+  const preview = await prepareGlb(blob, view, document);
+  const { createReviewScene } = await import('./review-scene.js');
+  return createReviewScene(preview, document.extensionsUsed ?? [], label, view, onStatus, onSelection);
 }
 
 export function createWalkthrough(url, label) {

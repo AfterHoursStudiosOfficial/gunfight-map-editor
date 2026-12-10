@@ -104,7 +104,9 @@ function openMap(newMap, source = null) {
 async function showModel(blob, title, source, generation, viewSettings) {
   const viewer = await createGlbViewer(blob, title, (message) => {
     if (spatial?.viewer === viewer) setStatus(message);
-  }, viewSettings);
+  }, viewSettings, (name) => {
+    if (spatial?.viewer === viewer) showReviewSelection(name);
+  });
   if (generation !== mapLoad) {
     viewer.dispose();
     return false;
@@ -117,7 +119,19 @@ function showSpatial(viewer, title, source) {
   spatial?.viewer.dispose();
   spatial = { title, source, viewer };
   $('model-viewport').replaceChildren(viewer.element);
+  $('survey-view').value = viewer.review?.hasStart ? 'start' : 'overview';
+  $('survey-view').options[1].disabled = !viewer.review?.hasStart;
+  $('review-lighting').value = 'studio';
+  for (const id of ['cutaway', 'wireframe']) $(id).checked = false;
+  showReviewSelection(null);
   render();
+}
+
+function showReviewSelection(name) {
+  $('review-selected').textContent = name ?? 'Click an item to inspect it.';
+  $('clear-review-selection').hidden = !name;
+  $('isolate-review').disabled = !name;
+  $('isolate-review').checked = false;
 }
 
 function record(before) {
@@ -236,13 +250,17 @@ function field(label, value, type, change) {
 
 function render() {
   const source = activeSource();
+  const review = spatial?.viewer.review;
+  document.body.dataset.view = spatial ? spatial.viewer.url ? 'walkthrough' : 'review' : 'plan';
   $('map-title').textContent = spatial?.title ?? map.name;
   $('map-source').textContent = source?.ref?.startsWith('map-draft/') ? 'Working draft' : source ? 'Shared map' : 'Local preview';
   $('map-select').value = mapChoices.some((choice) => choice.key === choiceKey()) ? choiceKey() : '';
   $('model-viewport').hidden = !spatial;
   $('return-2d').hidden = !spatial;
-  $('fly-mode').hidden = !spatial?.viewer.toggleFlight;
-  $('reset-model-view').hidden = !spatial?.viewer.resetCamera;
+  $('review-controls').hidden = !review;
+  $('roof-option').hidden = !review?.hasRoof;
+  $('review-stats').hidden = !review;
+  if (review) $('review-stats').textContent = `${review.triangles.toLocaleString()} triangles · ${review.meshes.toLocaleString()} meshes`;
   $('fly-mode').setAttribute('aria-pressed', 'false');
   $('fullscreen-model').hidden = !spatial;
   const walkthrough = $('open-walkthrough');
@@ -262,7 +280,7 @@ function render() {
     $('objects').replaceChildren();
     $('object-count').textContent = '';
     $('selection').replaceChildren(element('p', 'Edit the original 3D map in Codex or Godot and push a new GLB to update this preview.', 'hint'));
-    setStatus(spatial.viewer.url ? 'Use the walkthrough’s controls to inspect the map.' : 'Loading the 3D model…');
+    setStatus(spatial.viewer.hint ?? 'Use the walkthrough’s controls to inspect the map.');
     return;
   }
   $('tools').hidden = false;
@@ -614,8 +632,28 @@ $('reset-model-view').addEventListener('click', () => {
   spatial?.viewer.resetCamera?.();
   $('fly-mode').setAttribute('aria-pressed', 'false');
 });
+$('survey-view').addEventListener('change', (event) => {
+  spatial?.viewer.setPreset?.(event.target.value);
+  $('fly-mode').setAttribute('aria-pressed', 'false');
+});
+$('cutaway').addEventListener('change', (event) => {
+  spatial?.viewer.setCutaway?.(event.target.checked);
+  if (event.target.checked) {
+    $('survey-view').value = 'overview';
+    spatial?.viewer.setPreset?.('overview');
+    $('fly-mode').setAttribute('aria-pressed', 'false');
+  }
+});
+$('review-lighting').addEventListener('change', (event) => spatial?.viewer.setLighting?.(event.target.value));
+$('wireframe').addEventListener('change', (event) => spatial?.viewer.setWireframe?.(event.target.checked));
+$('isolate-review').addEventListener('change', (event) => spatial?.viewer.setIsolation?.(event.target.checked));
+$('clear-review-selection').addEventListener('click', () => spatial?.viewer.clearSelection?.());
 $('fullscreen-model').addEventListener('click', () => {
-  $('canvas-wrap').requestFullscreen().catch(() => setStatus('Full screen is unavailable in this browser.'));
+  const fullscreen = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  fullscreen.catch(() => setStatus('Full screen is unavailable in this browser.'));
+});
+document.addEventListener('fullscreenchange', () => {
+  $('fullscreen-model').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
 });
 $('return-2d').addEventListener('click', () => {
   mapLoad += 1;

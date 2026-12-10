@@ -15,11 +15,17 @@ const glbPath = /^[A-Za-z0-9_-][\w.-]*(?:\/[A-Za-z0-9_-][\w.-]*)*\.glb$/;
 function previewView(view) {
   if (view === undefined) return null;
   if (!view || typeof view !== 'object') throw new Error('Invalid 3D preview settings.');
-  const { camera, hiddenNodes, sourceBytes, nodeCount } = view;
+  const { camera, hiddenNodes, sourceBytes, nodeCount, cutawayHeight } = view;
   const vector = (values, limits) => Array.isArray(values) && values.length === limits.length &&
     Array.from(values).every((value, index) => Number.isFinite(value) &&
       value >= limits[index][0] && value <= limits[index][1]);
   const result = {};
+  if (cutawayHeight !== undefined) {
+    if (!Number.isFinite(cutawayHeight) || Math.abs(cutawayHeight) > 10_000) {
+      throw new Error('The roof cutaway height must be a number in meters.');
+    }
+    result.cutawayHeight = cutawayHeight;
+  }
   if (camera !== undefined) {
     if (!vector(camera?.target, Array(3).fill([-10_000, 10_000])) ||
         !vector(camera?.orbit, [[-360, 360], [1, 179], [.05, 10_000]])) {
