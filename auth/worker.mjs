@@ -219,6 +219,13 @@ async function gh(token, path, { method = 'GET', body, raw = false, allowMissing
   if (!response.ok) {
     const error = new Error('GitHub ' + method + ' failed');
     error.status = response.status;
+    if (method !== 'GET') {
+      // Kept short and shown to the signed-in collaborator, so a failed save says why.
+      const detail = await response.json().catch(() => null);
+      error.detail = String(detail?.message ?? '').slice(0, 160);
+      error.needs = String(response.headers.get('x-accepted-github-permissions') ?? '').slice(0, 80);
+      error.step = method + ' ' + path.replace(/\?.*$/, '').split('/').slice(0, 3).join('/');
+    }
     throw error;
   }
   return raw ? response : response.status === 204 ? null : response.json();
@@ -362,8 +369,9 @@ async function boardRoute(request, url, env) {
     }
     if (error.status === 403 || error.status === 404) {
       const writing = request.method !== 'GET';
+      const why = writing && error.detail ? ` (GitHub ${error.status} on ${error.step}: "${error.detail}"${error.needs ? ', needs ' + error.needs : ''})` : '';
       return json({ error: writing
-        ? 'GitHub would not save this. The GunFight sign-in app needs Contents set to Read and write on GunFight-Maps.'
+        ? 'GitHub would not save this. The GunFight sign-in app needs Contents set to Read and write on GunFight-Maps, and your sign-in must be renewed after that change.' + why
         : 'Your GitHub account needs access to GunFight-Maps.', permission: writing }, 403);
     }
     console.warn('Map board request failed', { status: error.status ?? 'error' });
