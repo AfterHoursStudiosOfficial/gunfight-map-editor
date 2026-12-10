@@ -27,14 +27,21 @@ export const isRepositoryToken = (token) => /^(github_pat_|ghu_)[a-zA-Z0-9_]{20,
 
 export function privateLibrary(token) {
   async function github(path, { signal, allowMissing = false, raw = false } = {}) {
+    const inBrowser = typeof window === 'object';
     const response = await fetch(apiRoot + path, {
-      headers: { Authorization: 'Bearer ' + token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' },
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+        ...(inBrowser ? {} : { 'User-Agent': 'AfterHoursStudios-GunFight-Map-Editor' }),
+      },
       redirect: 'manual', cache: 'no-store', signal,
-      ...(typeof window === 'object' ? { credentials: 'omit' } : {}),
+      ...(inBrowser ? { credentials: 'omit' } : {}),
     });
     if (response.status === 404 && allowMissing) return null;
-    if (response.status === 401) throw new Error('GitHub rejected this token. Connect again with a valid one.');
-    if (response.status === 403 || response.status === 404) throw new Error('GitHub denied access to the private map repo. Check your repo and token permissions.');
+    if (response.status === 401) throw new Error('GitHub rejected this token. Connect again with a valid one.', { cause: 401 });
+    if (response.status === 403 || response.status === 404) {
+      throw new Error('GitHub denied access to the private map repo. Check your repo and token permissions.', { cause: response.status });
+    }
     if (response.status === 413 && raw) throw new Error('This model exceeds the browser preview limit. Export a smaller GLB preview.');
     if (!response.ok) throw new Error('GitHub is temporarily unavailable.');
     return raw ? response : response.json();
