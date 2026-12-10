@@ -2,6 +2,7 @@ import { blankMap, clamp, exampleMap, round, serialize, slug, types, validateMap
 import { fileUrl, isMapFilename, isRepositoryToken, mapKey, privateLibrary, repo } from './github.js';
 import { sessionLibrary, signInSite } from './sign-in.js';
 import { createGlbViewer, createWalkthrough } from './viewer-3d.js';
+import { defaultReviewView, reviewKey, reviewLighting } from './review-profile.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -101,30 +102,92 @@ function openMap(newMap, source = null) {
   return true;
 }
 
-async function showModel(blob, title, source, generation, viewSettings) {
+async function showModel(blob, title, source, generation, viewSettings, getCollision) {
+  const key = reviewKey(source?.file ?? title);
   const viewer = await createGlbViewer(blob, title, (message) => {
     if (spatial?.viewer === viewer) setStatus(message);
-  }, viewSettings, (name) => {
+  }, { ...defaultReviewView(key), ...viewSettings }, (name) => {
     if (spatial?.viewer === viewer) showReviewSelection(name);
-  });
+  }, (stats) => {
+    if (spatial?.viewer === viewer) renderReviewStats(stats);
+  }, getCollision);
   if (generation !== mapLoad) {
     viewer.dispose();
     return false;
   }
-  showSpatial(viewer, title, source);
+  showSpatial(viewer, title, source, key);
   return true;
 }
 
-function showSpatial(viewer, title, source) {
+const reviewDefaults = {collision:false, boundary:false, wireframe:false, collisionSurfaces:false,
+  players:false, clutter:false, cutaway:false, subCutaway:false, effects:false, kelp:true, hullKelpOnly:false,
+  caustics:'woven', 'review-lighting':'studio'};
+const count = new Intl.NumberFormat();
+
+function renderReviewStats(stats) {
+  const fps = stats.fps === null ? 'Idle' : count.format(stats.fps) + ' FPS';
+  $('review-stats').textContent = [
+    count.format(stats.drawCalls) + ' draw calls · ' + fps,
+    count.format(stats.submittedTriangles) + ' submitted triangles',
+    count.format(stats.mapTriangles) + ' map triangles',
+    count.format(stats.meshes) + ' meshes · ' + count.format(stats.instances) + ' instances',
+    count.format(stats.geometries) + ' geometries · ' + count.format(stats.textures) + ' textures',
+  ].join('\n');
+}
+
+function showSpatial(viewer, title, source, key) {
   spatial?.viewer.dispose();
-  spatial = { title, source, viewer };
+  spatial = { title, source, viewer, key };
   $('model-viewport').replaceChildren(viewer.element);
   $('survey-view').value = viewer.review?.hasStart ? 'start' : 'overview';
   $('survey-view').options[1].disabled = !viewer.review?.hasStart;
-  $('review-lighting').value = 'studio';
-  for (const id of ['cutaway', 'wireframe']) $(id).checked = false;
+  $('review-lighting').replaceChildren(...Object.entries(reviewLighting(defaultReviewView(key).profile))
+    .map(([value, [label]]) => new Option(label, value)));
+  $('fly-mode').setAttribute('aria-pressed', 'false');
+  $('review-stats').textContent = '';
   showReviewSelection(null);
   render();
+  if (!viewer.review) return;
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem('gunfight:review:' + key)); } catch { /* Storage is optional. */ }
+  for (const [id, fallback] of Object.entries(reviewDefaults)) {
+    const input = $(id);
+    const value = typeof saved?.[id] === typeof fallback ? saved[id] : fallback;
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = [...input.options].some(option => option.value === value) ? value : fallback;
+  }
+  for (const id of Object.keys(reviewDefaults)) {
+    const option = $(id).closest('label');
+    if (!option.hidden) applyReviewSetting(id);
+  }
+}
+
+function applyReviewSetting(id) {
+  const viewer = spatial?.viewer;
+  if (!viewer?.review) return;
+  const checked = $(id).checked;
+  if (id === 'wireframe') viewer.setWireframe(checked);
+  else if (id === 'boundary') viewer.setBoundary(checked);
+  else if (id === 'cutaway') viewer.setCutaway(checked);
+  else if (id === 'subCutaway') viewer.setSubCutaway(checked);
+  else if (id === 'effects' || id === 'caustics') viewer.setWater($('effects').checked, $('caustics').value);
+  else if (id === 'review-lighting') viewer.setLighting($(id).value);
+  else if (id === 'collision' || id === 'collisionSurfaces') {
+    viewer.setCollision(id, checked).catch(() => {
+      if (spatial?.viewer !== viewer) return;
+      $(id).checked = false;
+      saveReviewSettings();
+    });
+  } else viewer.setLayer(id, checked);
+}
+
+function saveReviewSettings() {
+  if (!spatial?.key) return;
+  const values = Object.fromEntries(Object.keys(reviewDefaults).map(id => {
+    const input = $(id);
+    return [id, input.type === 'checkbox' ? input.checked : input.value];
+  }));
+  try { localStorage.setItem('gunfight:review:' + spatial.key, JSON.stringify(values)); } catch { /* Storage is optional. */ }
 }
 
 function showReviewSelection(name) {
@@ -259,8 +322,14 @@ function render() {
   $('return-2d').hidden = !spatial;
   $('review-controls').hidden = !review;
   $('roof-option').hidden = !review?.hasRoof;
+  $('cutaway-label').textContent = review?.deepSix ? 'Ship cutaway' : 'Hide roof';
+  $('boundary-option').hidden = !review?.hasBoundary;
+  $('collision-option').hidden = $('collisionSurfaces-option').hidden = !review?.hasCollision;
+  $('subCutaway-option').hidden = !review?.hasSub;
+  $('effects-option').hidden = $('caustics-option').hidden = !review?.deepSix;
+  for (const layer of ['players','clutter','kelp','hullKelpOnly']) $(layer+'-option').hidden = !review?.layersFound.has(layer);
+  $('review-map-options').hidden = !review?.hasRoof && !review?.hasSub && !review?.deepSix && !review?.layersFound.has('kelp');
   $('review-stats').hidden = !review;
-  if (review) $('review-stats').textContent = `${review.triangles.toLocaleString()} triangles · ${review.meshes.toLocaleString()} meshes`;
   $('fly-mode').setAttribute('aria-pressed', 'false');
   $('fullscreen-model').hidden = !spatial;
   const walkthrough = $('open-walkthrough');
@@ -513,7 +582,7 @@ async function loadSharedMap(choice, quiet = false) {
       setStatus('Downloading 3D model…');
       const blob = await result.response.blob();
       if (superseded()) return;
-      opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad, result.view);
+      opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad, result.view, result.getCollision);
     } else {
       opened = openMap(result.map, source);
     }
@@ -637,15 +706,16 @@ $('survey-view').addEventListener('change', (event) => {
   $('fly-mode').setAttribute('aria-pressed', 'false');
 });
 $('cutaway').addEventListener('change', (event) => {
-  spatial?.viewer.setCutaway?.(event.target.checked);
   if (event.target.checked) {
     $('survey-view').value = 'overview';
     spatial?.viewer.setPreset?.('overview');
     $('fly-mode').setAttribute('aria-pressed', 'false');
   }
 });
-$('review-lighting').addEventListener('change', (event) => spatial?.viewer.setLighting?.(event.target.value));
-$('wireframe').addEventListener('change', (event) => spatial?.viewer.setWireframe?.(event.target.checked));
+for (const id of Object.keys(reviewDefaults)) $(id).addEventListener('change', () => {
+  applyReviewSetting(id);
+  saveReviewSettings();
+});
 $('isolate-review').addEventListener('change', (event) => spatial?.viewer.setIsolation?.(event.target.checked));
 $('clear-review-selection').addEventListener('click', () => spatial?.viewer.clearSelection?.());
 $('fullscreen-model').addEventListener('click', () => {

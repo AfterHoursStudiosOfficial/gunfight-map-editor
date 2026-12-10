@@ -1,43 +1,75 @@
 name: Merge website collaborator changes
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Website pull request to retry
+        required: true
+        type: number
+      revision:
+        description: Exact pull request head commit to publish
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: merge-website-pr-${{ github.event.pull_request.number }}
+  group: merge-website-pr-${{ github.event.pull_request.number || inputs.pull_request }}
   cancel-in-progress: false
 
 jobs:
   merge:
-    # The write token runs only the workflow from the base branch. Never check out PR code here.
+    # Keep this job API-only. Verify the same-repository contributor and exact revision before writing.
     if: >-
       github.repository_id == '1490579654' &&
-      github.event.pull_request.head.repo.id == github.event.repository.id &&
-      github.event.pull_request.user.id == 10540502 &&
-      github.event.sender.id == 10540502 &&
-      github.event.pull_request.author_association == 'COLLABORATOR' &&
-      !github.event.pull_request.draft
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id &&
+        github.event.pull_request.user.id == 10540502 &&
+        github.event.sender.id == 10540502 &&
+        github.event.pull_request.author_association == 'COLLABORATOR') ||
+       (github.event_name == 'workflow_dispatch' && github.actor_id == '324270720'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      pull-requests: write
       pages: write
     steps:
       - name: Merge the exact revision submitted by the collaborator
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pull_request }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.revision }}
         run: |
           set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          if ! jq -e --arg sha "$PR_HEAD_SHA" '
+            .state == "open" and .base.ref == "main" and
+            .user.id == 10540502 and .author_association == "COLLABORATOR" and
+            .head.repo.id == 1490579654 and .head.sha == $sha
+          ' <<<"$pr" >/dev/null; then
+            echo "Pull request is no longer eligible at the requested revision."
+            exit 0
+          fi
+          if jq -e '.draft' <<<"$pr" >/dev/null; then
+            node_id=$(jq -er '.node_id' <<<"$pr")
+            draft=$(gh api graphql -f id="$node_id" -f query='mutation($id: ID!) {
+              markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } }
+            }' --jq '.data.markPullRequestReadyForReview.pullRequest.isDraft')
+            test "$draft" = false
+          fi
           merged=$(gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge" \
             -f "sha=$PR_HEAD_SHA" -f merge_method=squash --jq '.merged')
           test "$merged" = true
+          echo 'merged=true' >> "$GITHUB_OUTPUT"
 
       - name: Refresh the GitHub Pages entry point
+        if: steps.merge.outputs.merged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent

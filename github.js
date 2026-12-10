@@ -1,3 +1,5 @@
+import { defaultReviewView } from './review-profile.js';
+
 export const repo = 'https://github.com/AfterHoursStudiosOfficial/GunFight-Maps';
 const apiRoot = 'https://api.github.com';
 const repoPath = '/repos/AfterHoursStudiosOfficial/GunFight-Maps';
@@ -9,7 +11,7 @@ export const isMapFilename = (file) => filenamePattern.test(file);
 export const mapKey = (file) => file.replace(/\.(?:map\.json|preview\.json|glb)$/, '');
 export const isModel = (file) => file.endsWith('.glb');
 const isPreview = (file) => file.endsWith('.preview.json');
-const formatPriority = (file) => isModel(file) ? 2 : isPreview(file) ? 1 : 0;
+const formatPriority = (file) => isPreview(file) ? 2 : isModel(file) ? 1 : 0;
 const glbPath = /^[A-Za-z0-9_-][\w.-]*(?:\/[A-Za-z0-9_-][\w.-]*)*\.glb$/;
 
 function previewView(view) {
@@ -84,8 +86,14 @@ export function privateLibrary(token) {
     return repoPath + '/contents/' + path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(ref);
   }
 
+  function collision({file, ref, commit}, signal) {
+    const path = defaultReviewView(mapKey(file)).collision;
+    return path ? github(filePath(path, commit ?? ref), {signal, allowMissing:true, raw:true}) : null;
+  }
+
   return {
     verify: (signal) => github(repoPath, { signal }),
+    collision,
     async list(signal) {
       const [entries, drafts] = await Promise.all([
         github(repoPath + '/contents/maps?ref=main', { signal, allowMissing: true }),
@@ -113,14 +121,19 @@ export function privateLibrary(token) {
     async load({ file, ref, commit }, signal) {
       if (!isMapFilename(file)) throw new Error('Select a GunFight map file.');
       const key = mapKey(file);
-      const files = commit ? [key + '.glb', key + '.preview.json', key + '.map.json'] : [file];
+      const files = commit ? [key + '.preview.json', key + '.glb', key + '.map.json'] : [file];
       const pinnedRef = commit ?? ref;
+      const defaults = defaultReviewView(key);
+      const getCollision = defaults.collision ? async () => {
+        const response = await collision({file, ref, commit}, signal);
+        return response?.blob() ?? null;
+      } : null;
       for (const candidate of files) {
         const raw = isModel(candidate);
         const result = await github(filePath('maps/' + candidate, pinnedRef),
           { signal, allowMissing: true, raw });
         if (!result) continue;
-        if (raw) return { format: 'glb', file: candidate, response: result, revision: commit ?? null };
+        if (raw) return { format: 'glb', file: candidate, response: result, revision: commit ?? null, view: defaults, getCollision };
         if (result.encoding !== 'base64' || result.size > 1_000_000) throw new Error('This 2D map is too large for the browser editor.');
         const bytes = Uint8Array.from(atob(result.content), (char) => char.charCodeAt(0));
         const data = JSON.parse(new TextDecoder().decode(bytes));
@@ -131,10 +144,10 @@ export function privateLibrary(token) {
             return { format: 'walkthrough', file: candidate, url, revision: commit ?? result.sha };
           }
           if (typeof data?.model !== 'string' || !glbPath.test(data.model)) throw new Error('The preview must point to a GLB file in the same repository.');
-          const view = previewView(data.view);
+          const view = { ...defaults, ...previewView(data.view) };
           const model = await github(filePath(data.model, pinnedRef), { signal, allowMissing: true, raw: true });
           if (!model) throw new Error('The GLB listed in this map’s preview is missing.');
-          return { format: 'glb', file: candidate, response: model, revision: commit ?? result.sha, view };
+          return { format: 'glb', file: candidate, response: model, revision: commit ?? result.sha, view, getCollision };
         }
         return { format: '2d', file: candidate, map: data, revision: commit ?? result.sha };
       }
@@ -142,3 +155,4 @@ export function privateLibrary(token) {
     },
   };
 }
+

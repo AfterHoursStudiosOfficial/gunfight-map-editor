@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { reviewLighting } from './review-profile.js';
 
 const addons = 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/';
 const orbitHint = 'Click to select · drag to orbit · right-drag to pan · scroll to zoom';
@@ -71,6 +72,84 @@ function disposeResources({ geometries, materials }) {
   for (const image of images) image.close?.();
 }
 
+function hideSkyDome(root) {
+  const sky = /(?:^|[^a-z])sky(?:[ _.-]*(?:box|dome|sphere|gradient))?(?:$|[^a-z])/i;
+  const sample = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  const hidden = new Set();
+  root.traverse((object) => {
+    if (!object.isMesh || object.isInstancedMesh) return;
+    const {geometry} = object;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    geometry.boundingBox.getSize(size);
+    const extent = Math.max(size.x, size.y, size.z);
+    const named = [object.userData.name, object.name, ...[].concat(object.material).map(m => m.name)]
+      .some(name => sky.test(name ?? ''));
+    if (extent < 100 || (!named && Math.min(size.x, size.y, size.z) / extent < .9)) return;
+    geometry.boundingBox.getCenter(center);
+    const radius = extent / 2;
+    const position = geometry.attributes.position;
+    const step = Math.max(1, Math.floor(position.count / 96));
+    let count = 0;
+    let onSphere = 0;
+    for (let i = 0; i < position.count; i += step) {
+      const distance = sample.fromBufferAttribute(position, i).distanceTo(center);
+      if (Math.abs(distance - radius) <= radius * .025) onSphere++;
+      count++;
+    }
+    if (named || onSphere / count > .9) {
+      hidden.add(object);
+      object.visible = false;
+    }
+  });
+  return hidden;
+}
+
+function cameraBounds(renderables, view) {
+  if (view?.bounds) return new THREE.Box3(...view.bounds.map(point => new THREE.Vector3(...point)));
+  const bounds = new THREE.Box3();
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  for (const {object, visible} of renderables) {
+    if (!visible) continue;
+    box.setFromObject(object);
+    box.getSize(size);
+    if (Math.max(size.x, size.z) > 150 && size.y < .25) continue;
+    bounds.union(box);
+  }
+  return bounds.isEmpty() ? new THREE.Box3(new THREE.Vector3(-1,-1,-1), new THREE.Vector3(1,1,1)) : bounds;
+}
+
+const causticPresets = {woven: 1, 'broad-swell': .62, 'fine-ripples': 1.58};
+
+function waterProjection(materials, {time = {value: 0}, power = {value: 0}, frequency = {value: 1}} = {}) {
+  for (const material of materials) {
+    if (!material.isMeshStandardMaterial) continue;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, {reviewTime: time, reviewPower: power, reviewFrequency: frequency});
+      shader.vertexShader = 'varying vec3 reviewPosition;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        vec4 reviewWorld = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          reviewWorld = instanceMatrix * reviewWorld;
+        #endif
+        reviewPosition = (modelMatrix * reviewWorld).xyz;
+        #include <project_vertex>
+      `);
+      shader.fragmentShader = 'varying vec3 reviewPosition; uniform float reviewTime, reviewPower, reviewFrequency;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec2 p = (reviewPosition.xz + reviewPosition.y * vec2(.19,.27)) * reviewFrequency;
+          float a = sin(p.x*2.68 + sin(p.y*1.74 + reviewTime*.64)*1.34 + reviewTime*.82);
+          float b = sin(p.y*2.19 + sin(p.x*1.30 - reviewTime*.51)*1.28 - reviewTime*.65);
+          float ridge = pow(clamp(1.0 - abs(a+b)*.85,0.0,1.0),7.0);
+          outgoingLight += vec3(.21,.30,.24) * ridge * reviewPower * (1.0-smoothstep(25.0,29.8,reviewPosition.y));
+          #include <opaque_fragment>
+        `);
+    };
+  }
+  return {time,power,frequency};
+}
+
 // Some exports merge many props by material. Recover the connected surface under the click.
 function connectedMesh(mesh, faceIndex) {
   const { geometry } = mesh;
@@ -134,7 +213,7 @@ function connectedMesh(mesh, faceIndex) {
   return component;
 }
 
-export async function createReviewScene(blob, extensions, label, view, onStatus, onSelection) {
+export async function createReviewScene(blob, extensions, label, view, onStatus, onSelection, onStats, loadCollision) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -155,6 +234,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#26303a');
   scene.add(root);
+  root.updateMatrixWorld(true);
   const room = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const studio = pmrem.fromScene(room, .035);
@@ -167,8 +247,11 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   key.position.set(22, 50, 35);
   scene.add(fill, key);
 
+  const sky = hideSkyDome(root);
   const resources = sceneResources(root);
-  const bounds = new THREE.Box3().setFromObject(root);
+  const renderables = resources.drawables.filter(({ object }) => !sky.has(object) &&
+    (object.isMesh || object.isLine || object.isPoints));
+  const bounds = cameraBounds(renderables, view);
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   const radius = Math.max(sphere.radius, 1);
   const camera = new THREE.PerspectiveCamera(50, 1, .04, Math.max(2000, radius * 12));
@@ -178,17 +261,64 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   controls.maxPolarAngle = Math.PI - .01;
 
   const roofs = [];
+  const deepSix = view?.profile === 'deep-six';
+  const hullMaterials = new Set();
+  const hullMeshes = new Set();
+  const visibleLayers = {players: false, clutter: false, kelp: true, hullKelpOnly: false};
+  const layers = new Map();
+  const layersFound = new Set();
+  const water = deepSix ? waterProjection(resources.materials) : null;
   root.traverse((node) => {
-    if (/(^|[\s_.-])(roof|ceiling)([\s_.-]|$)/i.test(node.userData.name ?? node.name)) {
+    const name = node.userData.name ?? node.name;
+    const extra = node.userData.viewerLayer;
+    const layer = extra || (/player scale reference/i.test(name) ? 'players' :
+      deepSix && /(?:kelp|^inst_(?:58|59|6[0-5])$)/i.test(name) ? 'kelp' : null);
+    if (layer && Object.hasOwn(visibleLayers, layer)) {
+      layers.set(node, layer);
+      layersFound.add(layer);
+      if (/\bhull kelp$/i.test(name) && !/outlying/i.test(name)) layersFound.add('hullKelpOnly');
+    }
+    if (deepSix && node.isMesh && /^Barbel wreck /i.test(name)) {
+      hullMeshes.add(node);
+      node.material = Array.isArray(node.material) ? node.material.map(m => m.clone()) : node.material.clone();
+      for (const material of [].concat(node.material)) {
+        hullMaterials.add(material);
+        resources.materials.add(material);
+      }
+    }
+    if (!deepSix && /(^|[\s_.-])(roof|ceiling)([\s_.-]|$)/i.test(name)) {
       roofs.push({ node, visible: node.visible });
     }
   });
-  const roofPlane = Number.isFinite(view?.cutawayHeight) ?
-    new THREE.Plane(new THREE.Vector3(0, -1, 0), view.cutawayHeight) : null;
+  if (water) waterProjection(hullMaterials, water);
+  const roofPlane = deepSix || Number.isFinite(view?.cutawayHeight) ?
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), deepSix ? 26.5 : view.cutawayHeight) : null;
+  const subPlane = new THREE.Plane(new THREE.Vector3(0,-1,0), 3.47);
+  renderer.localClippingEnabled = true;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const renderables = resources.drawables.filter(({ object }) => object.isMesh || object.isLine || object.isPoints);
   const pickables = renderables.filter(({ object }) => object.isMesh).map(({ object }) => object);
+  const mapTriangles = pickables.reduce((total, mesh) => total +
+    (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3 * (mesh.isInstancedMesh ? mesh.count : 1), 0);
+  const mapInstances = pickables.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 0), 0);
+  const boundary = view?.bounds ? new THREE.Box3Helper(bounds, 0xff4545) : null;
+  if (boundary) {
+    boundary.visible = false;
+    boundary.material.depthTest = false;
+    scene.add(boundary);
+  }
+  const lineMaterial = new THREE.LineBasicMaterial({color:0x56f5eb, transparent:true, opacity:.64});
+  const collisionFill = new THREE.MeshBasicMaterial({color:0x56f5eb, transparent:true, opacity:.22, depthWrite:false, side:THREE.DoubleSide});
+  const neon = new THREE.MeshBasicMaterial({color:0x43edff, transparent:true, opacity:.5, wireframe:true,
+    depthWrite:false, toneMapped:false, polygonOffset:true, polygonOffsetFactor:-1});
+  const neonSub = neon.clone();
+  const wireMeshes = new Map();
+  const colliderItems = [];
+  let colliderRoot, colliderResources, pendingCollision;
+  let ended = false;
+  let showCollision = false;
+  let showCollisionFill = false;
+  let showSub = false;
   const outline = new THREE.Box3Helper(new THREE.Box3(), 0xcdff92);
   outline.material.depthTest = false;
   outline.renderOrder = 1000;
@@ -202,6 +332,10 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   let flying = false;
   let pendingFrame = 0;
   let flightTime = 0;
+  let lastStats = 0;
+  let sampleStart = 0;
+  let frames = 0;
+  let effects = false;
   let press = null;
   const held = new Set();
   const forward = new THREE.Vector3();
@@ -226,7 +360,23 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       camera.position.y += step * (Number(held.has('e')) - Number(held.has('q')));
       requestDraw();
     } else flightTime = 0;
+    if (water && effects) {
+      water.time.value = time / 1000;
+      requestDraw();
+    }
     renderer.render(scene, camera);
+    const active = effects || flying && held.size > 0;
+    if (!sampleStart) sampleStart = time;
+    frames++;
+    if (!active || !lastStats || time - lastStats >= 350) {
+      const {render, memory} = renderer.info;
+      onStats?.({drawCalls:render.calls, submittedTriangles:render.triangles, mapTriangles, meshes:pickables.length,
+        instances:mapInstances, geometries:memory.geometries, textures:memory.textures,
+        fps:active && time > sampleStart ? Math.round((frames - 1) * 1000 / (time - sampleStart)) : null});
+      lastStats = time;
+      frames = 0;
+      sampleStart = 0;
+    }
   }
 
   function setPreset(next) {
@@ -269,7 +419,11 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
 
   function refreshVisibility() {
     for (const { object, visible } of renderables) {
-      object.visible = visible && (!isolated || !selection.overlay && selection.members.has(object));
+      const layer = layers.get(object);
+      const name = object.userData.name ?? object.name;
+      const layerEnabled = layer === 'kelp' && visibleLayers.hullKelpOnly ?
+        /\bhull kelp$/i.test(name) && !/outlying/i.test(name) : !layer || visibleLayers[layer];
+      object.visible = visible && layerEnabled && (!isolated || !selection.overlay && selection.members.has(object));
     }
     for (const roof of roofs) roof.node.visible = roof.visible && !cutaway &&
       (!isolated || !roof.node.isMesh || !selection.overlay && selection.members.has(roof.node));
@@ -343,7 +497,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     raycaster.setFromCamera(pointer, camera);
     const hit = raycaster.intersectObjects(pickables, false).find(({ object, point }) =>
-      visible(object) && (!cutaway || !roofPlane || roofPlane.distanceToPoint(point) >= 0));
+      visible(object) && (!cutaway || !roofPlane || roofPlane.distanceToPoint(point) >= 0) &&
+      (!showSub || !hullMeshes.has(object) || subPlane.distanceToPoint(point) >= 0));
     select(hit);
   });
   element.addEventListener('pointercancel', () => { press = null; });
@@ -375,11 +530,50 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   });
   observer.observe(element);
   setPreset(preset);
+  refreshVisibility();
+
+  async function setCollision(mode, enabled) {
+    if (mode === 'collision') showCollision = enabled;
+    else showCollisionFill = enabled;
+    if (enabled && loadCollision && !pendingCollision) {
+      pendingCollision = (async () => {
+        const {blob, extensions} = await loadCollision();
+        if (ended) return;
+        const model = await loadScene(blob, extensions, renderer);
+        colliderResources = sceneResources(model);
+        if (ended) { disposeResources(colliderResources); return; }
+        colliderRoot = model;
+        model.updateMatrixWorld(true);
+        for (const {object} of colliderResources.drawables) {
+          if (!object.isMesh) continue;
+          const line = new THREE.LineSegments(new THREE.EdgesGeometry(object.geometry, 20), lineMaterial);
+          // Keep outlines as siblings so the surface and wire are independently visible.
+          line.matrix.copy(object.matrixWorld);
+          line.matrixAutoUpdate = false;
+          scene.add(line);
+          object.material = collisionFill;
+          colliderItems.push({surface:object,line});
+        }
+        scene.add(model);
+      })().catch(error => {
+        pendingCollision = null;
+        onStatus(error.message);
+        throw error;
+      });
+    }
+    await pendingCollision;
+    for (const {surface,line} of colliderItems) {
+      surface.visible = showCollisionFill;
+      line.visible = showCollision;
+    }
+    requestDraw();
+  }
 
   return {
     element,
     hint: orbitHint,
-    review: { hasStart: Boolean(view?.camera), hasRoof: Boolean(roofPlane || roofs.length), triangles: resources.triangles, meshes: resources.meshes },
+    review: { hasStart:Boolean(view?.camera), hasRoof:Boolean(roofPlane || roofs.length), deepSix, hasBoundary:Boolean(boundary),
+      hasCollision:Boolean(loadCollision), hasSub:hullMeshes.size>0, layersFound },
     setPreset,
     resetCamera: () => setPreset(preset),
     toggleFlight,
@@ -398,13 +592,52 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       scene.environmentIntensity = low ? .18 : .55;
       key.intensity = low ? .2 : 1.1;
       fill.intensity = low ? .5 : 1.25;
+      const [, skyTint, groundTint, directTint, exposure] = reviewLighting(view?.profile)[mode] ?? [];
+      fill.color.set(skyTint ?? 0xfff3e4);
+      fill.groundColor.set(groundTint ?? 0x65758c);
+      key.color.set(directTint ?? 0xfff0d8);
+      renderer.toneMappingExposure = exposure ?? 1;
       requestDraw();
     },
     setWireframe(enabled) {
-      for (const material of resources.materials) if ('wireframe' in material) material.wireframe = enabled;
+      if (enabled && !wireMeshes.size) for (const mesh of pickables) {
+        const material = hullMeshes.has(mesh) ? neonSub : neon;
+        const wire = mesh.isInstancedMesh ? new THREE.InstancedMesh(mesh.geometry, material, mesh.count) :
+          new THREE.Mesh(mesh.geometry, material);
+        if (mesh.isInstancedMesh) wire.instanceMatrix = mesh.instanceMatrix;
+        wire.renderOrder = 2;
+        mesh.add(wire);
+        wireMeshes.set(mesh, wire);
+      }
+      for (const wire of wireMeshes.values()) wire.visible = enabled;
+      requestDraw();
+    },
+    setBoundary(enabled) {
+      if (boundary) boundary.visible = enabled;
+      requestDraw();
+    },
+    setCollision,
+    setLayer(layer, enabled) {
+      visibleLayers[layer] = enabled;
+      refreshVisibility();
+    },
+    setSubCutaway(enabled) {
+      showSub = enabled;
+      for (const material of [...hullMaterials, neonSub]) {
+        material.clippingPlanes = enabled ? [subPlane] : null;
+      }
+      clearSelection();
+    },
+    setWater(enabled, preset) {
+      if (!water) return;
+      effects = enabled;
+      water.power.value = enabled ? 1 : 0;
+      water.frequency.value = causticPresets[preset] ?? 1;
+      lastStats = 0;
       requestDraw();
     },
     dispose() {
+      ended = true;
       observer.disconnect();
       controls.dispose();
       clearSelection(false);
@@ -412,6 +645,13 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       outline.geometry.dispose();
       outline.material.dispose();
       studio.dispose();
+      if (boundary) {boundary.geometry.dispose();boundary.material.dispose();}
+      for (const {line} of colliderItems) line.geometry.dispose();
+      if (colliderRoot) disposeResources(colliderResources);
+      lineMaterial.dispose();
+      collisionFill.dispose();
+      neon.dispose();
+      neonSub.dispose();
       disposeResources(resources);
       renderer.dispose();
       renderer.forceContextLoss();

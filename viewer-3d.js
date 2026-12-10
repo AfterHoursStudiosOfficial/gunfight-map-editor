@@ -10,7 +10,7 @@ export async function validateGlb(blob) {
   const length = head.getUint32(12, true);
   if (head.getUint32(0, true) !== 0x46546c67 || head.getUint32(4, true) !== 2 ||
       head.getUint32(8, true) !== blob.size || head.getUint32(16, true) !== 0x4e4f534a ||
-      length > 16_000_000 || length + 20 > blob.size) {
+      length > 48_000_000 || length + 20 > blob.size) {
     throw new Error('This file is not a complete GLB 2.0 model. If it uses Git LFS, publish a smaller self-contained preview.');
   }
   const gltf = JSON.parse(decoder.decode(await blob.slice(20, 20 + length).arrayBuffer()));
@@ -51,11 +51,17 @@ export async function prepareGlb(blob, view, gltf) {
   return new Blob([header.buffer, json, padding, binary], { type: 'model/gltf-binary' });
 }
 
-export async function createGlbViewer(blob, label, onStatus, view, onSelection) {
+export async function createGlbViewer(blob, label, onStatus, view, onSelection, onStats, getCollision) {
   const document = await validateGlb(blob);
   const preview = await prepareGlb(blob, view, document);
   const { createReviewScene } = await import('./review-scene.js');
-  return createReviewScene(preview, document.extensionsUsed ?? [], label, view, onStatus, onSelection);
+  async function loadCollision() {
+    const collision = await getCollision();
+    if (!collision) throw new Error('Collision preview is unavailable for this revision.');
+    return {blob: collision, extensions: (await validateGlb(collision)).extensionsUsed ?? []};
+  }
+  return createReviewScene(preview, document.extensionsUsed ?? [], label, view, onStatus, onSelection, onStats,
+    getCollision ? loadCollision : null);
 }
 
 export function createWalkthrough(url, label) {

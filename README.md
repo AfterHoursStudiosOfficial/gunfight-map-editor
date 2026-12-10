@@ -35,7 +35,7 @@ The board reads `board/catalog.json`, `board/people.json` and `board/thumbs/<id>
 
 The root files control the published editor. Cloudflare Workers Builds deploys the signed-in editor from `main`. The GitHub Pages link remains an entry point for GitHub sign-in.
 
-`@probablynotarussianspy` can open a pull request from a branch in this repository targeting `main`. Marking it ready for review submits that revision for automatic squash-merging when GitHub permits the merge. Fork pull requests and drafts follow the regular review process. A commit on `main` starts the Cloudflare build and deployment.
+Website change requests from `@probablynotarussianspy` include publishing. Push the completed change to `main`, or open a pull request from a branch in this repository targeting `main`. The workflow marks his draft ready and squash-merges that revision when GitHub permits the merge. A commit on `main` starts the Cloudflare build and deployment.
 
 | File | Contents |
 | --- | --- |
