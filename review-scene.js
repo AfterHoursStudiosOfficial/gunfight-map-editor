@@ -313,7 +313,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const embeddedBoxes = view?.collisionBoxes ?? [];
   const hullMaterials = new Set();
   const hullMeshes = new Set();
-  const visibleLayers = {players: false, clutter: false, kelp: true, hullKelpOnly: false};
+  const visibleLayers = {players: false, clutter: false, flags: true, kelp: true, hullKelpOnly: false};
   const layers = new Map();
   const layersFound = new Set();
   const water = deepSix ? waterProjection(resources.materials) : null;

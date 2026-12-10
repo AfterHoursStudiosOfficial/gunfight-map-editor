@@ -120,7 +120,7 @@ async function showModel(blob, title, source, generation, viewSettings, getColli
 }
 
 const reviewDefaults = {collision:false, boundary:false, wireframe:false, collisionSurfaces:false,
-  players:false, clutter:false, cutaway:false, subCutaway:false, effects:false, kelp:true, hullKelpOnly:false,
+  players:false, clutter:false, flags:true, cutaway:false, subCutaway:false, effects:false, kelp:true, hullKelpOnly:false,
   caustics:'woven', 'review-lighting':'studio'};
 const count = new Intl.NumberFormat();
 
@@ -335,7 +335,7 @@ function render() {
   $('collision-option').hidden = $('collisionSurfaces-option').hidden = !review?.hasCollision;
   $('subCutaway-option').hidden = !review?.hasSub;
   $('effects-option').hidden = $('caustics-option').hidden = !review?.deepSix;
-  for (const layer of ['players','clutter','kelp','hullKelpOnly']) $(layer+'-option').hidden = !review?.layersFound.has(layer);
+  for (const layer of ['players','clutter','flags','kelp','hullKelpOnly']) $(layer+'-option').hidden = !review?.layersFound.has(layer);
   $('review-map-options').hidden = !review?.hasRoof && !review?.hasSub && !review?.deepSix && !review?.layersFound.has('kelp');
   $('review-stats').hidden = !review;
   $('fly-mode').setAttribute('aria-pressed', 'false');
