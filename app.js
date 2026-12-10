@@ -137,11 +137,15 @@ function renderReviewStats(stats) {
 
 function showSpatial(viewer, title, source, key) {
   spatial?.viewer.dispose();
+  const profile = viewer.review?.profile;
+  if (profile === 'crown') key = profile;
   spatial = { title, source, viewer, key };
   $('model-viewport').replaceChildren(viewer.element);
+  $('survey-view').replaceChildren(new Option('Overview', 'overview'));
+  if (viewer.review?.hasStart) $('survey-view').add(new Option('Starting view', 'start'));
+  for (const [id, name] of viewer.review?.survey ?? []) $('survey-view').add(new Option(name, id));
   $('survey-view').value = viewer.review?.hasStart ? 'start' : 'overview';
-  $('survey-view').options[1].disabled = !viewer.review?.hasStart;
-  $('review-lighting').replaceChildren(...Object.entries(reviewLighting(defaultReviewView(key).profile))
+  $('review-lighting').replaceChildren(...Object.entries(reviewLighting(profile ?? defaultReviewView(key).profile))
     .map(([value, [label]]) => new Option(label, value)));
   $('fly-mode').setAttribute('aria-pressed', 'false');
   $('review-stats').textContent = '';
@@ -150,7 +154,8 @@ function showSpatial(viewer, title, source, key) {
   if (!viewer.review) return;
   let saved;
   try { saved = JSON.parse(localStorage.getItem('gunfight:review:' + key)); } catch { /* Storage is optional. */ }
-  for (const [id, fallback] of Object.entries(reviewDefaults)) {
+  const defaults = profile === 'crown' ? {...reviewDefaults, cutaway:true, clutter:true} : reviewDefaults;
+  for (const [id, fallback] of Object.entries(defaults)) {
     const input = $(id);
     const value = typeof saved?.[id] === typeof fallback ? saved[id] : fallback;
     if (input.type === 'checkbox') input.checked = value;
@@ -195,6 +200,7 @@ function showReviewSelection(name) {
   $('clear-review-selection').hidden = !name;
   $('isolate-review').disabled = !name;
   $('isolate-review').checked = false;
+  $('frame-review-selection').disabled = !name;
 }
 
 function record(before) {
@@ -322,7 +328,8 @@ function render() {
   $('return-2d').hidden = !spatial;
   $('review-controls').hidden = !review;
   $('roof-option').hidden = !review?.hasRoof;
-  $('cutaway-label').textContent = review?.deepSix ? 'Ship cutaway' : 'Hide roof';
+  $('cutaway-label').textContent = review?.deepSix ? 'Ship cutaway' :
+    review?.profile === 'crown' ? 'Hide overhead structure and lights' : 'Hide roof';
   $('boundary-option').hidden = !review?.hasBoundary;
   $('collision-option').hidden = $('collisionSurfaces-option').hidden = !review?.hasCollision;
   $('subCutaway-option').hidden = !review?.hasSub;
@@ -706,7 +713,7 @@ $('survey-view').addEventListener('change', (event) => {
   $('fly-mode').setAttribute('aria-pressed', 'false');
 });
 $('cutaway').addEventListener('change', (event) => {
-  if (event.target.checked) {
+  if (event.target.checked && spatial?.viewer.review?.profile !== 'crown') {
     $('survey-view').value = 'overview';
     spatial?.viewer.setPreset?.('overview');
     $('fly-mode').setAttribute('aria-pressed', 'false');
@@ -718,6 +725,10 @@ for (const id of Object.keys(reviewDefaults)) $(id).addEventListener('change', (
 });
 $('isolate-review').addEventListener('change', (event) => spatial?.viewer.setIsolation?.(event.target.checked));
 $('clear-review-selection').addEventListener('click', () => spatial?.viewer.clearSelection?.());
+$('frame-review-selection').addEventListener('click', () => {
+  spatial?.viewer.frameSelection?.();
+  $('fly-mode').setAttribute('aria-pressed', 'false');
+});
 $('fullscreen-model').addEventListener('click', () => {
   const fullscreen = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   fullscreen.catch(() => setStatus('Full screen is unavailable in this browser.'));

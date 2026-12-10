@@ -213,6 +213,52 @@ function connectedMesh(mesh, faceIndex) {
   return component;
 }
 
+function addCrownScaleFigures(root, spawns) {
+  const figure = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({color: 0xff2727, roughness: .78});
+  function part(geometry, x, y, z=0, rotation=0) {
+    const mesh = new THREE.Mesh(geometry, red);
+    mesh.position.set(x, y, z);
+    mesh.rotation.z = rotation;
+    mesh.userData.viewerLayer = 'players';
+    figure.add(mesh);
+  }
+  part(new THREE.SphereGeometry(.13, 10, 8), 0, 1.67);
+  part(new THREE.CapsuleGeometry(.10, .16, 3, 8), 0, 1.39);
+  const torso = new THREE.SphereGeometry(1, 12, 8).scale(.24, .3, .135);
+  part(torso, 0, 1.23);
+  part(new THREE.CapsuleGeometry(.145, .08, 3, 8), 0, .94);
+  for (const side of [-1, 1]) {
+    part(new THREE.CapsuleGeometry(.08, .20, 3, 8), side*.34, 1.43, 0, Math.PI / 2);
+    part(new THREE.CapsuleGeometry(.065, .21, 3, 8), side*.62, 1.43, 0, Math.PI / 2);
+    part(new THREE.CapsuleGeometry(.047, .08, 3, 8), side*.82, 1.43, 0, Math.PI / 2);
+    part(new THREE.CapsuleGeometry(.092, .33, 3, 8), side*.11, .66);
+    part(new THREE.CapsuleGeometry(.077, .29, 3, 8), side*.12, .275);
+    part(new THREE.BoxGeometry(.155, .11, .245), side*.12, .055, .055);
+  }
+  for (const [i, position] of [...spawns, [-7.5, 2.6, 4]].entries()) {
+    const marker = figure.clone();
+    const location = i === spawns.length ? 'Centre deck' : position[0] < 0 ? 'West spawn' : 'East spawn';
+    marker.userData.name = location + ' · 1.8 m player scale reference';
+    marker.position.fromArray(position);
+    marker.rotation.y = position[0] < 0 ? Math.PI/2 : -Math.PI/2;
+    root.add(marker);
+  }
+}
+
+function embeddedCollision(boxes, material) {
+  const model = new THREE.Group();
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
+  for (const {min, max} of boxes) {
+    const bounds = new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max));
+    const mesh = new THREE.Mesh(geometry, material);
+    bounds.getCenter(mesh.position);
+    bounds.getSize(mesh.scale);
+    model.add(mesh);
+  }
+  return model;
+}
+
 export async function createReviewScene(blob, extensions, label, view, onStatus, onSelection, onStats, loadCollision) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
@@ -233,6 +279,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   element.setAttribute('aria-label', label + ' 3D view');
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#26303a');
+  if (view?.crown) addCrownScaleFigures(root, view.crown.spawns);
   scene.add(root);
   root.updateMatrixWorld(true);
   const room = new RoomEnvironment();
@@ -262,6 +309,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
 
   const roofs = [];
   const deepSix = view?.profile === 'deep-six';
+  const crown = view?.profile === 'crown';
+  const embeddedBoxes = view?.crown?.collision ?? [];
   const hullMaterials = new Set();
   const hullMeshes = new Set();
   const visibleLayers = {players: false, clutter: false, kelp: true, hullKelpOnly: false};
@@ -272,6 +321,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     const name = node.userData.name ?? node.name;
     const extra = node.userData.viewerLayer;
     const layer = extra || (/player scale reference/i.test(name) ? 'players' :
+      crown && /^Ground clutter\b/i.test(name) ? 'clutter' :
       deepSix && /(?:kelp|^inst_(?:58|59|6[0-5])$)/i.test(name) ? 'kelp' : null);
     if (layer && Object.hasOwn(visibleLayers, layer)) {
       layers.set(node, layer);
@@ -286,7 +336,10 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
         resources.materials.add(material);
       }
     }
-    if (!deepSix && /(^|[\s_.-])(roof|ceiling)([\s_.-]|$)/i.test(name)) {
+    const bakedCeilingLight = crown && node.isMesh && [].concat(node.material).every(material =>
+      material.isMeshBasicMaterial && material.transparent && material.map && [.055, .12].includes(material.opacity));
+    if ((!deepSix && /(^|[\s_.-])(roof|ceiling)([\s_.-]|$)/i.test(name)) ||
+        (crown && (extra === 'overheadLight' || bakedCeilingLight))) {
       roofs.push({ node, visible: node.visible });
     }
   });
@@ -298,9 +351,10 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const pickables = renderables.filter(({ object }) => object.isMesh).map(({ object }) => object);
-  const mapTriangles = pickables.reduce((total, mesh) => total +
+  const mapMeshes = pickables.filter(mesh => !crown || layers.get(mesh) !== 'players');
+  const mapTriangles = mapMeshes.reduce((total, mesh) => total +
     (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3 * (mesh.isInstancedMesh ? mesh.count : 1), 0);
-  const mapInstances = pickables.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 0), 0);
+  const mapInstances = mapMeshes.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 0), 0);
   const boundary = view?.bounds ? new THREE.Box3Helper(bounds, 0xff4545) : null;
   if (boundary) {
     boundary.visible = false;
@@ -370,7 +424,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     frames++;
     if (!active || !lastStats || time - lastStats >= 350) {
       const {render, memory} = renderer.info;
-      onStats?.({drawCalls:render.calls, submittedTriangles:render.triangles, mapTriangles, meshes:pickables.length,
+      onStats?.({drawCalls:render.calls, submittedTriangles:render.triangles, mapTriangles, meshes:mapMeshes.length,
         instances:mapInstances, geometries:memory.geometries, textures:memory.textures,
         fps:active && time > sampleStart ? Math.round((frames - 1) * 1000 / (time - sampleStart)) : null});
       lastStats = time;
@@ -381,11 +435,16 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
 
   function setPreset(next) {
     toggleFlight(false);
-    preset = next === 'start' && view?.camera ? 'start' : 'overview';
-    const target = preset === 'start' ? new THREE.Vector3(...view.camera.target) : sphere.center;
-    const [azimuth, polar, distance] = preset === 'start' ? view.camera.orbit : [12, 40, radius * 2.35];
+    const survey = view?.survey && Object.hasOwn(view.survey, next) ? view.survey[next] : null;
+    preset = survey ? next : next === 'start' && view?.camera ? 'start' : 'overview';
+    const settings = survey ?? (preset === 'start' ? view.camera : null);
+    const target = settings ? new THREE.Vector3(...settings.target) : sphere.center;
     controls.target.copy(target);
-    camera.position.setFromSphericalCoords(distance, THREE.MathUtils.degToRad(polar), THREE.MathUtils.degToRad(azimuth)).add(target);
+    if (survey) camera.position.fromArray(survey.position);
+    else {
+      const [azimuth, polar, distance] = settings?.orbit ?? [12, 40, radius * 2.35];
+      camera.position.setFromSphericalCoords(distance, THREE.MathUtils.degToRad(polar), THREE.MathUtils.degToRad(azimuth)).add(target);
+    }
     frameCamera();
     controls.update();
     requestDraw();
@@ -439,6 +498,20 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     outline.visible = false;
     refreshVisibility();
     if (notify) onSelection(null);
+  }
+
+  function frameSelection() {
+    if (!selection || outline.box.isEmpty()) return;
+    toggleFlight(false);
+    const selectedSphere = outline.box.getBoundingSphere(new THREE.Sphere());
+    const offset = camera.position.clone().sub(controls.target).normalize();
+    const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
+    const halfAngle = Math.min(vertical, Math.atan(Math.tan(vertical)*camera.aspect));
+    const distance = Math.max(.5, selectedSphere.radius / Math.sin(halfAngle) * 1.15);
+    controls.target.copy(selectedSphere.center);
+    camera.position.copy(selectedSphere.center).addScaledVector(offset, distance);
+    controls.update();
+    requestDraw();
   }
 
   function select(hit) {
@@ -535,11 +608,15 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   async function setCollision(mode, enabled) {
     if (mode === 'collision') showCollision = enabled;
     else showCollisionFill = enabled;
-    if (enabled && loadCollision && !pendingCollision) {
+    if (enabled && (loadCollision || embeddedBoxes.length) && !pendingCollision) {
       pendingCollision = (async () => {
-        const {blob, extensions} = await loadCollision();
-        if (ended) return;
-        const model = await loadScene(blob, extensions, renderer);
+        let model;
+        if (embeddedBoxes.length) model = embeddedCollision(embeddedBoxes, collisionFill);
+        else {
+          const {blob, extensions} = await loadCollision();
+          if (ended) return;
+          model = await loadScene(blob, extensions, renderer);
+        }
         colliderResources = sceneResources(model);
         if (ended) { disposeResources(colliderResources); return; }
         colliderRoot = model;
@@ -572,12 +649,14 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   return {
     element,
     hint: orbitHint,
-    review: { hasStart:Boolean(view?.camera), hasRoof:Boolean(roofPlane || roofs.length), deepSix, hasBoundary:Boolean(boundary),
-      hasCollision:Boolean(loadCollision), hasSub:hullMeshes.size>0, layersFound },
+    review: { profile:view?.profile, hasStart:Boolean(view?.camera), hasRoof:Boolean(roofPlane || roofs.length),
+      survey:Object.entries(view?.survey ?? {}).map(([id, preset]) => [id, preset.label]), deepSix,
+      hasBoundary:Boolean(boundary), hasCollision:Boolean(loadCollision || embeddedBoxes.length), hasSub:hullMeshes.size>0, layersFound },
     setPreset,
     resetCamera: () => setPreset(preset),
     toggleFlight,
     clearSelection,
+    frameSelection,
     setCutaway(enabled) {
       cutaway = enabled;
       renderer.clippingPlanes = enabled && roofPlane ? [roofPlane] : [];
