@@ -1,11 +1,14 @@
 import { blankMap, clamp, exampleMap, round, serialize, slug, types, validateMap } from './model.js';
 import { fileUrl, isMapFilename, isRepositoryToken, privateLibrary, repo } from './github.js';
+import { sessionLibrary, signInSite } from './sign-in.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
 const dialog = $('dialog');
 const storageKey = 'gunfight-map-editor-v1';
 const svgNS = 'http://www.w3.org/2000/svg';
+const hostedSignIn = document.body.dataset.sessionAuth === 'true';
+const session = hostedSignIn ? sessionLibrary() : null;
 const modes = { select: { name: 'Select', glyph: '↖' }, pan: { name: 'Pan', glyph: '✥' }, ...types };
 const instructions = { select: 'Select or drag an object', pan: 'Drag to pan' };
 const previous = [];
@@ -406,7 +409,10 @@ async function refreshRepo() {
       await loadSharedMap(current, true);
     }
   } catch (error) {
-    if (!signal.aborted) $('repo-state').textContent = error.message;
+    if (!signal.aborted) {
+      if (session && error.status === 401) resetConnection();
+      $('repo-state').textContent = error.message;
+    }
   } finally {
     refreshInFlight = false;
   }
@@ -436,20 +442,47 @@ async function loadSharedMap(choice, quiet = false) {
   }
 }
 
-function disconnectGithub() {
+function resetConnection() {
   access?.abort();
   connectedLibrary = null;
   mapChoices = [];
-  $('connect-github').textContent = 'Connect';
+  $('connect-github').textContent = session || signInSite ? 'Sign in with GitHub' : 'Connect';
   $('disconnect-github').hidden = true;
   $('repo-state').textContent = 'Open the private GitHub repo to see the latest shared maps.';
   $('map-select').replaceChildren(new Option('Connect to load maps', ''));
   $('map-select').disabled = true;
 }
 
+async function disconnectGithub() {
+  try {
+    if (session) await session.signOut();
+    resetConnection();
+  } catch (error) {
+    $('repo-state').textContent = error.message;
+  }
+}
+
+async function useLibrary(library) {
+  access?.abort();
+  access = new AbortController();
+  connectedLibrary = library;
+  $('connect-github').textContent = 'Refresh';
+  $('disconnect-github').hidden = false;
+  await refreshRepo();
+  const requested = mapChoices.find((item) => item.file === requestedMap);
+  if (requested && !edited && origin?.file !== requestedMap) await loadSharedMap(requested);
+}
+
 function connectGithub() {
   if (connectedLibrary) {
     void refreshRepo();
+    return;
+  }
+  if (session || signInSite) {
+    const url = new URL('/login', session ? location.origin : signInSite);
+    const file = origin?.file ?? requestedMap;
+    if (isMapFilename(file ?? '')) url.searchParams.set('map', file);
+    location.assign(url);
     return;
   }
   const label = element('label', 'Repository token', 'field');
@@ -474,16 +507,9 @@ function connectGithub() {
     input.value = '';
     if (!isRepositoryToken(token)) throw new Error('Enter a fine-grained GitHub token or a GitHub App user token.');
     const candidate = privateLibrary(token);
-    const controller = new AbortController();
-    await candidate.verify(controller.signal);
-    access = controller;
-    connectedLibrary = candidate;
-    $('connect-github').textContent = 'Refresh';
-    $('disconnect-github').hidden = false;
+    await candidate.verify();
     dialog.close();
-    await refreshRepo();
-    const requested = mapChoices.find((item) => item.file === requestedMap);
-    if (requested && !edited && origin?.file !== requestedMap) await loadSharedMap(requested);
+    await useLibrary(candidate);
   });
 }
 
@@ -555,6 +581,15 @@ document.addEventListener('keydown', (event) => {
 fit();
 render();
 remember();
+if (session || signInSite) $('connect-github').textContent = 'Sign in with GitHub';
+if (session) {
+  const auth = new URL(location.href).searchParams.get('auth');
+  if (auth === 'access') $('repo-state').textContent = 'Sign in with a GitHub account that has access to GunFight-Maps.';
+  if (auth === 'retry') $('repo-state').textContent = 'GitHub sign-in did not finish. Try signing in again.';
+  void session.status().then(({ connected }) => {
+    if (connected) return useLibrary(session);
+  }).catch((error) => { $('repo-state').textContent = error.message; });
+}
 if (isMapFilename(requestedMap ?? '')) {
   const latest = $('latest-map');
   latest.textContent = 'Open requested map on GitHub ↗';
