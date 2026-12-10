@@ -49,12 +49,26 @@
           <button id="reset-model-view" class="button compact">Reset camera</button>
         </div>
         <label class="field">Lighting<select id="review-lighting"><option value="studio">Studio</option><option value="low">Low light</option></select></label>
-        <label class="review-option" id="roof-option"><input type="checkbox" id="cutaway"> Hide roof</label>
-        <label class="review-option"><input type="checkbox" id="wireframe"> Wireframe</label>
+        <label class="review-option" id="collision-option"><input type="checkbox" id="collision"> Collision</label>
+        <label class="review-option" id="boundary-option"><input type="checkbox" id="boundary"> Playable boundary</label>
+        <label class="review-option"><input type="checkbox" id="wireframe"> 50% neon wire overlay</label>
+        <label class="review-option" id="collisionSurfaces-option"><input type="checkbox" id="collisionSurfaces"> Collision surfaces</label>
+        <label class="review-option"><input type="checkbox" id="isolate-review" disabled> Isolate selected object</label>
+        <label class="review-option" id="players-option"><input type="checkbox" id="players"> Player scale</label>
+        <label class="review-option" id="clutter-option"><input type="checkbox" id="clutter"> Small clutter</label>
+        <div class="review-map-options" id="review-map-options">
+          <label class="review-option" id="roof-option"><input type="checkbox" id="cutaway"> <span id="cutaway-label">Hide roof</span></label>
+          <label class="review-option" id="subCutaway-option"><input type="checkbox" id="subCutaway"> Submarine cutaway</label>
+          <label class="review-option" id="effects-option"><input type="checkbox" id="effects"> Animated water effects</label>
+          <label class="field" id="caustics-option">Water caustics<select id="caustics">
+            <option value="woven">Woven</option><option value="broad-swell">Broad swell</option><option value="fine-ripples">Fine ripples</option>
+          </select></label>
+          <label class="review-option" id="kelp-option"><input type="checkbox" id="kelp" checked> Kelp</label>
+          <label class="review-option" id="hullKelpOnly-option"><input type="checkbox" id="hullKelpOnly"> Hull kelp only</label>
+        </div>
         <div class="review-selection">
           <div class="review-selection-header"><h2>Selection</h2><button type="button" class="text-button" id="clear-review-selection" hidden>Clear</button></div>
           <p id="review-selected" aria-live="polite">Click an item to inspect it.</p>
-          <label class="review-option"><input type="checkbox" id="isolate-review" disabled> Isolate selection</label>
         </div>
       </details>
       <div class="section editor-only">

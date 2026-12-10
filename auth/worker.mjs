@@ -16,6 +16,7 @@ const assets = new Map([
   ['/sign-in.js', ['sign-in.js', 'text/javascript; charset=utf-8']],
   ['/viewer-3d.js', ['viewer-3d.js', 'text/javascript; charset=utf-8']],
   ['/review-scene.js', ['review-scene.js', 'text/javascript; charset=utf-8']],
+  ['/review-profile.js', ['review-profile.js', 'text/javascript; charset=utf-8']],
 ]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -153,7 +154,7 @@ async function route(request, env) {
     response.headers.set('Set-Cookie', cookie(sessionCookie, '', 0));
     return response;
   }
-  if (request.method !== 'GET' || !['/api/session', '/api/maps', '/api/map'].includes(path)) {
+  if (request.method !== 'GET' || !['/api/session', '/api/maps', '/api/map', '/api/collision'].includes(path)) {
     return json({ error: 'Page not found.' }, 404);
   }
   const session = await open(request, env, sessionCookie);
@@ -168,6 +169,11 @@ async function route(request, env) {
       !(ref === 'main' && commit === null || ref === 'map-draft/' + mapKey(file) && gitSha.test(commit ?? ''))) {
     return json({ error: 'Choose a map from the shared dropdown.' }, 400);
   }
+  if (path === '/api/collision') {
+    const collision = await library.collision({file,ref,commit}, request.signal);
+    return collision ? new Response(collision.body, {headers:{...headers,'Content-Type':'model/gltf-binary'}}) :
+      json({error:'Collision preview is unavailable for this revision.'},404);
+  }
   const result = await library.load({ file, ref, commit });
   if (result.format === 'glb') {
     return new Response(result.response.body, { headers: {
@@ -175,6 +181,7 @@ async function route(request, env) {
       'Content-Type': 'model/gltf-binary',
       'X-Gunfight-Map': result.file,
       'X-Gunfight-Revision': result.revision ?? '',
+        ...(result.getCollision ? { 'X-Gunfight-Collision':'available' } : {}),
       ...(result.view ? { 'X-Gunfight-View': JSON.stringify(result.view) } : {}),
     } });
   }
