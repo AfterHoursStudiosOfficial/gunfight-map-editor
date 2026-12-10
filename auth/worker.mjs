@@ -16,6 +16,10 @@ const assets = new Map([
   ['/sign-in.js', ['sign-in.js', 'text/javascript; charset=utf-8']],
   ['/viewer-3d.js', ['viewer-3d.js', 'text/javascript; charset=utf-8']],
   ['/review-scene.js', ['review-scene.js', 'text/javascript; charset=utf-8']],
+  ['/board', ['board.html', 'text/html; charset=utf-8']],
+  ['/board.html', ['board.html', 'text/html; charset=utf-8']],
+  ['/board.css', ['board.css', 'text/css; charset=utf-8']],
+  ['/board.js', ['board.js', 'text/javascript; charset=utf-8']],
 ]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -89,7 +93,8 @@ async function startSignIn(url, env) {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
   const file = url.searchParams.get('map') ?? '';
-  const login = await seal(env, loginCookie, { state, verifier, file: isMapFilename(file) ? file : null }, 600);
+  const next = url.searchParams.get('next') === 'board' ? 'board' : null;
+  const login = await seal(env, loginCookie, { state, verifier, file: isMapFilename(file) ? file : null, next }, 600);
   const params = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID, redirect_uri: env.SITE_ORIGIN + '/auth/callback',
     state, code_challenge: challenge, code_challenge_method: 'S256', allow_signup: 'false',
@@ -127,14 +132,15 @@ async function finishSignIn(request, url, env) {
     return redirect('/?auth=' + reason, [expired]);
   }
   const session = await seal(env, sessionCookie, { token }, Math.min(expires, 28800));
-  return redirect(login.file ? '/?map=' + encodeURIComponent(login.file) : '/', [expired, session]);
+  const home = login.next === 'board' ? '/board' : login.file ? '/?map=' + encodeURIComponent(login.file) : '/';
+  return redirect(home, [expired, session]);
 }
 
 function asset(path) {
   const [name, type] = assets.get(path);
   const source = bundledAssets?.[name];
   if (typeof source !== 'string') return json({ error: 'The editor build is unavailable. Try again shortly.' }, 502);
-  const body = path === '/' ? source.replace('<body>', '<body data-session-auth="true">') : source;
+  const body = path === '/' || path === '/board' || path === '/board.html' ? source.replace('<body>', '<body data-session-auth="true">') : source;
   return new Response(body, { headers: { ...headers, 'Content-Type': type } });
 }
 
@@ -153,6 +159,7 @@ async function route(request, env) {
     response.headers.set('Set-Cookie', cookie(sessionCookie, '', 0));
     return response;
   }
+  if (path.startsWith('/api/board')) return boardRoute(request, url, env);
   if (request.method !== 'GET' || !['/api/session', '/api/maps', '/api/map'].includes(path)) {
     return json({ error: 'Page not found.' }, 404);
   }
@@ -179,6 +186,172 @@ async function route(request, env) {
     } });
   }
   return json(result);
+}
+
+
+// Map board: catalog, thumbnails and each collaborator's ranked list live in GunFight-Maps.
+// Catalog, people and thumbnails are read from main. Lists and shared ideas are written to
+// the map-board branch (created from main on first save) so ranking commits stay off main.
+const boardBranch = 'map-board';
+const boardRepo = 'https://api.github.com/repos/AfterHoursStudiosOfficial/GunFight-Maps';
+const loginPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const itemId = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const boardZones = ['focus', 'second', 'third', 'fourth', 'bulk', 'ideas'];
+
+async function gh(token, path, { method = 'GET', body, raw = false, allowMissing = false } = {}) {
+  const response = await fetch(path.startsWith('https:') ? path : boardRepo + path, {
+    method, redirect: 'manual',
+    headers: {
+      Authorization: 'Bearer ' + token, 'User-Agent': 'AfterHoursStudios-GunFight-Map-Editor',
+      Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.status === 404 && allowMissing) return null;
+  if (!response.ok) {
+    const error = new Error('GitHub ' + method + ' failed');
+    error.status = response.status;
+    throw error;
+  }
+  return raw ? response : response.status === 204 ? null : response.json();
+}
+
+const contentPath = (file, ref) => '/contents/' + file.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(ref);
+
+async function readJson(token, file, ref) {
+  const result = await gh(token, contentPath(file, ref), { allowMissing: true });
+  if (!result || Array.isArray(result) || result.encoding !== 'base64' || result.size > 500_000) return null;
+  const bytes = Uint8Array.from(atob(result.content.replace(/\s/g, '')), (char) => char.charCodeAt(0));
+  try { return { data: JSON.parse(decoder.decode(bytes)), sha: result.sha }; } catch { return null; }
+}
+
+function encodeJson(value) {
+  const bytes = encoder.encode(JSON.stringify(value, null, 1) + '\n');
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+async function boardRef(token) {
+  return await gh(token, '/git/ref/heads/' + boardBranch, { allowMissing: true }) ? boardBranch : 'main';
+}
+
+async function ensureBranch(token) {
+  if (await gh(token, '/git/ref/heads/' + boardBranch, { allowMissing: true })) return;
+  const main = await gh(token, '/git/ref/heads/main');
+  try {
+    await gh(token, '/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + boardBranch, sha: main.object.sha } });
+  } catch (error) {
+    if (error.status !== 422) throw error; // Created by the other collaborator a moment ago.
+  }
+}
+
+async function writeJson(token, file, value, message) {
+  await ensureBranch(token);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await gh(token, contentPath(file, boardBranch), { allowMissing: true });
+    try {
+      return await gh(token, '/contents/' + file.split('/').map(encodeURIComponent).join('/'), {
+        method: 'PUT',
+        body: { message, content: encodeJson(value), branch: boardBranch, ...(current?.sha ? { sha: current.sha } : {}) },
+      });
+    } catch (error) {
+      if (error.status !== 409 || attempt) throw error;
+    }
+  }
+}
+
+function cleanList(input) {
+  const seen = new Set();
+  const list = {};
+  for (const zone of boardZones) {
+    list[zone] = [];
+    for (const id of Array.isArray(input?.[zone]) ? input[zone].slice(0, 400) : []) {
+      if (typeof id === 'string' && itemId.test(id) && !seen.has(id)) { seen.add(id); list[zone].push(id); }
+    }
+  }
+  return list;
+}
+
+const cleanText = (value, max) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
+
+async function readBody(request) {
+  if (request.headers.get('Origin') !== new URL(request.url).origin) return null;
+  const text = await request.text();
+  if (text.length > 60_000) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+async function boardRoute(request, url, env) {
+  const session = await open(request, env, sessionCookie);
+  if (!session) return json({ error: 'Sign in with GitHub to open the map board.', signIn: true }, 401);
+  const token = session.token;
+  const path = url.pathname;
+  try {
+    if (request.method === 'GET' && path.startsWith('/api/board/thumb/')) {
+      const id = path.slice('/api/board/thumb/'.length);
+      if (!itemId.test(id)) return json({ error: 'Unknown map.' }, 404);
+      const image = await gh(token, contentPath('board/thumbs/' + id + '.webp', 'main'), { raw: true, allowMissing: true });
+      if (!image) return json({ error: 'No picture for this map yet.' }, 404);
+      return new Response(image.body, { headers: { ...headers, 'Cache-Control': 'private, max-age=86400', 'Content-Type': 'image/webp' } });
+    }
+    const me = (await gh(token, 'https://api.github.com/user')).login;
+    if (request.method === 'GET' && path === '/api/board') {
+      const ref = await boardRef(token);
+      const [catalog, people, ideas, dir] = await Promise.all([
+        readJson(token, 'board/catalog.json', 'main'),
+        readJson(token, 'board/people.json', 'main'),
+        readJson(token, 'board/ideas.json', ref),
+        gh(token, contentPath('board/lists', ref), { allowMissing: true }),
+      ]);
+      const lists = {};
+      await Promise.all((Array.isArray(dir) ? dir : []).filter((item) => item.type === 'file' && /^[A-Za-z0-9-]+\.json$/.test(item.name))
+        .slice(0, 20).map(async (item) => {
+          const login = item.name.slice(0, -5);
+          const result = await readJson(token, 'board/lists/' + item.name, ref);
+          if (result && loginPattern.test(login)) lists[login] = { ...cleanList(result.data), t: Number(result.data.t) || 0, by: login };
+        }));
+      return json({ me, branch: ref, catalog: catalog?.data ?? null, people: people?.data ?? {}, ideas: ideas?.data?.ideas ?? [], lists });
+    }
+    if (request.method === 'PUT' && path === '/api/board/list') {
+      const body = await readBody(request);
+      if (!body || !loginPattern.test(me)) return json({ error: 'That change could not be read.' }, 400);
+      const list = { ...cleanList(body.list), t: Date.now() };
+      const note = cleanText(body.note, 120) || 'reordered maps';
+      await writeJson(token, 'board/lists/' + me + '.json', list, 'Map board (' + me + '): ' + note);
+      return json({ ok: true, t: list.t });
+    }
+    if (request.method === 'POST' && path === '/api/board/idea') {
+      const body = await readBody(request);
+      const name = cleanText(body?.name, 60);
+      const special = cleanText(body?.special, 120);
+      if (!name || !special) return json({ error: 'Give the idea a name and its special feature.' }, 400);
+      const ref = await boardRef(token);
+      const current = (await readJson(token, 'board/ideas.json', ref))?.data ?? { ideas: [] };
+      const ideas = Array.isArray(current.ideas) ? current.ideas.slice(0, 300) : [];
+      let id = 'idea-' + (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'map');
+      while (ideas.some((idea) => idea.id === id)) id += '-2';
+      ideas.push({ id, name, special, blurb: cleanText(body?.blurb, 400), by: me, added: new Date().toISOString().slice(0, 10) });
+      await writeJson(token, 'board/ideas.json', { ideas }, 'Map board (' + me + '): added idea ' + name);
+      return json({ ok: true, ideas });
+    }
+    return json({ error: 'Page not found.' }, 404);
+  } catch (error) {
+    if (error.status === 401) {
+      const response = json({ error: 'Your GitHub session expired. Sign in again.', signIn: true }, 401);
+      response.headers.set('Set-Cookie', cookie(sessionCookie, '', 0));
+      return response;
+    }
+    if (error.status === 403 || error.status === 404) {
+      const writing = request.method !== 'GET';
+      return json({ error: writing
+        ? 'GitHub would not save this. The GunFight sign-in app needs Contents set to Read and write on GunFight-Maps.'
+        : 'Your GitHub account needs access to GunFight-Maps.', permission: writing }, 403);
+    }
+    console.warn('Map board request failed', { status: error.status ?? 'error' });
+    return json({ error: 'GitHub is temporarily unavailable. Try again shortly.' }, 502);
+  }
 }
 
 export default {
