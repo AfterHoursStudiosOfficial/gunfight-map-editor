@@ -29,7 +29,9 @@ async function loadScene(blob, extensions, renderer) {
       const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
       loader.setMeshoptDecoder(MeshoptDecoder);
     }
-    const { scene } = await loader.parseAsync(await blob.arrayBuffer(), '');
+    const { scene, scenes } = await loader.parseAsync(await blob.arrayBuffer(), '');
+    const vacatedSeats = scenes.find(candidate => candidate !== scene && candidate.userData.viewerLayer === 'vacatedCrowdSeats');
+    if (vacatedSeats) scene.add(vacatedSeats);
     return scene;
   } finally {
     for (const decoder of decoders) decoder.dispose();
@@ -313,7 +315,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const embeddedBoxes = view?.collisionBoxes ?? [];
   const hullMaterials = new Set();
   const hullMeshes = new Set();
-  const visibleLayers = {players: false, clutter: false, kelp: true, hullKelpOnly: false};
+  const visibleLayers = {players: false, clutter: false, flags: true, crowd: true, scoreboard: true, kelp: true, hullKelpOnly: false};
   const layers = new Map();
   const layersFound = new Set();
   const water = deepSix ? waterProjection(resources.materials) : null;
@@ -323,7 +325,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     const layer = extra || layers.get(node.parent) || (/player scale reference/i.test(name) ? 'players' :
       crown && /^Ground clutter\b/i.test(name) ? 'clutter' :
       deepSix && /(?:kelp|^inst_(?:58|59|6[0-5])$)/i.test(name) ? 'kelp' : null);
-    if (layer && Object.hasOwn(visibleLayers, layer)) {
+    if (layer && (Object.hasOwn(visibleLayers, layer) || layer === 'vacatedCrowdSeats')) {
       layers.set(node, layer);
       layersFound.add(layer);
       if (/\bhull kelp$/i.test(name) && !/outlying/i.test(name)) layersFound.add('hullKelpOnly');
@@ -351,7 +353,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const pickables = renderables.filter(({ object }) => object.isMesh).map(({ object }) => object);
-  const mapMeshes = pickables.filter(mesh => !crown || layers.get(mesh) !== 'players');
+  const mapMeshes = pickables.filter(mesh => layers.get(mesh) !== 'vacatedCrowdSeats' &&
+    (!crown || layers.get(mesh) !== 'players'));
   const mapTriangles = mapMeshes.reduce((total, mesh) => total +
     (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3 * (mesh.isInstancedMesh ? mesh.count : 1), 0);
   const mapInstances = mapMeshes.reduce((total, mesh) => total + (mesh.isInstancedMesh ? mesh.count : 0), 0);
@@ -482,7 +485,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     for (const { object, visible } of renderables) {
       const layer = layers.get(object);
       const name = object.userData.name ?? object.name;
-      const layerEnabled = layer === 'kelp' && visibleLayers.hullKelpOnly ?
+      const layerEnabled = layer === 'vacatedCrowdSeats' ? !visibleLayers.crowd :
+        layer === 'kelp' && visibleLayers.hullKelpOnly ?
         /\bhull kelp$/i.test(name) && !/outlying/i.test(name) : !layer || visibleLayers[layer];
       object.visible = visible && layerEnabled && (!isolated || !selection.overlay && selection.members.has(object));
     }
