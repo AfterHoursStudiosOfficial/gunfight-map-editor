@@ -340,6 +340,7 @@ function render() {
   $('review-stats').hidden = !review;
   $('fly-mode').setAttribute('aria-pressed', 'false');
   $('fullscreen-model').hidden = !spatial;
+  $('edit-placement').hidden = !review || !source || mapKey(source.file) !== 'scud-hunt';
   const walkthrough = $('open-walkthrough');
   walkthrough.hidden = !spatial?.viewer.url;
   if (spatial?.viewer.url) walkthrough.href = spatial.viewer.url;
