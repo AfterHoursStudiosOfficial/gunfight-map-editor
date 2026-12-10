@@ -1,0 +1,43 @@
+name: Merge website collaborator changes
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: merge-website-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    # The write token runs only the workflow from the base branch. Never check out PR code here.
+    if: >-
+      github.repository_id == '1490579654' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.user.id == 10540502 &&
+      github.event.sender.id == 10540502 &&
+      github.event.pull_request.author_association == 'COLLABORATOR' &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - name: Merge the exact revision submitted by the collaborator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          merged=$(gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge" \
+            -f "sha=$PR_HEAD_SHA" -f merge_method=squash --jq '.merged')
+          test "$merged" = true
+
+      - name: Refresh the GitHub Pages entry point
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent

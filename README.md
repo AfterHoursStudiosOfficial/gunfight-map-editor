@@ -27,7 +27,9 @@ For a map with its own interactive walkthrough, its private preview descriptor c
 
 ## Website workflow
 
-The root files control the published editor. Use a GitHub branch or fork and submit a pull request. Contributors who need direct branch writes should be invited to this repository separately.
+The root files control the published editor. Cloudflare Workers Builds deploys the signed-in editor from `main`. The GitHub Pages link remains an entry point for GitHub sign-in.
+
+`@probablynotarussianspy` can open a pull request from a branch in this repository targeting `main`. Marking it ready for review submits that revision for automatic squash-merging when GitHub permits the merge. Fork pull requests and drafts follow the regular review process. A commit on `main` starts the Cloudflare build and deployment.
 
 | File | Contents |
 | --- | --- |
