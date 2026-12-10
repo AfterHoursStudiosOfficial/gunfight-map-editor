@@ -11,6 +11,10 @@ const profiles = {
     collision: 'assets/embassy/embassy_collision.glb',
     cutawayHeight: 5.8,
   },
+  faceoff: {
+    camera: {target: [-4, 2, 0], orbit: [63, 77, 53]},
+    cutawayHeight: 23.25,
+  },
   crown: {
     camera: {target: [0, 1, 0], orbit: [48, 60, 95]},
     cutawayHeight: 13,
@@ -36,8 +40,8 @@ export function reviewKey(filename) {
   return filename.toLowerCase().replace(/\.(?:map\.json|preview\.json|glb)$/, '').replaceAll(' ', '-').replace(/^deepsix$/, 'deep-six');
 }
 
-export function crownReviewData(gltf) {
-  const metadata = gltf.nodes?.find(node => node.extras?.gunfight?.mapId === 'crown')?.extras.gunfight;
+export function embeddedReviewData(gltf, mapId) {
+  const metadata = gltf.nodes?.find(node => node.extras?.gunfight?.mapId === mapId)?.extras.gunfight;
   if (!metadata) return null;
   const point = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
   const {x, z} = metadata.bounds ?? {};

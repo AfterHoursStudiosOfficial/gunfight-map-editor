@@ -1,4 +1,4 @@
-import { crownReviewData, defaultReviewView } from './review-profile.js';
+import { defaultReviewView, embeddedReviewData } from './review-profile.js';
 
 const maximumBytes = 100_000_000;
 const decoder = new TextDecoder();
@@ -55,8 +55,12 @@ export async function prepareGlb(blob, view, gltf) {
 
 export async function createGlbViewer(blob, label, onStatus, view, onSelection, onStats, getCollision) {
   const document = await validateGlb(blob);
-  const crown = crownReviewData(document);
-  if (crown) view = {...defaultReviewView('crown'), ...view, profile:'crown', bounds:crown.bounds ?? view?.bounds, crown};
+  const crown = embeddedReviewData(document, 'crown');
+  if (crown) view = {...defaultReviewView('crown'), ...view, profile:'crown', bounds:crown.bounds ?? view?.bounds,
+    collisionBoxes:crown.collision, crown};
+  const faceoff = embeddedReviewData(document, 'pball');
+  if (faceoff) view = {...defaultReviewView('faceoff'), ...view, profile:'faceoff', boundaryBounds:faceoff.bounds,
+    collisionBoxes:faceoff.collision};
   const preview = await prepareGlb(blob, view, document);
   const { createReviewScene } = await import('./review-scene.js');
   async function loadCollision() {
