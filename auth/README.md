@@ -1,6 +1,6 @@
 # GitHub sign-in
 
-The Worker serves the editor files from our existing GitHub Pages site and uses a GitHub App to read maps on behalf of each signed-in collaborator. The collaborator signs in on GitHub. The editor keeps their session in an encrypted HttpOnly cookie on its own origin. Map data stays in GunFight-Maps.
+The Worker serves the bundled editor files and uses a GitHub App to read maps on behalf of each signed-in collaborator. The collaborator signs in on GitHub. The editor keeps their session in an encrypted HttpOnly cookie on its own origin. Map data stays in GunFight-Maps.
 
 ## Provisioning
 
