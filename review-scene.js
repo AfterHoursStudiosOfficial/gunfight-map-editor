@@ -6,8 +6,8 @@ import { reviewLighting } from './review-profile.js';
 
 const addons = 'https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/';
 const orbitHint = 'Click to select · drag to orbit · right-drag to pan · scroll to zoom';
-const flyHint = 'Drag to look · W A S D to move · Q / E down and up';
-const movementKeys = new Set(['w', 'a', 's', 'd', 'q', 'e', 'shift']);
+const flyHint = 'Drag to look · W A S D to move · Space up · Ctrl down';
+const movementKeys = new Set(['w', 'a', 's', 'd', 'q', 'e', ' ', 'control', 'shift']);
 
 async function loadScene(blob, extensions, renderer) {
   const loader = new GLTFLoader();
@@ -29,10 +29,10 @@ async function loadScene(blob, extensions, renderer) {
       const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
       loader.setMeshoptDecoder(MeshoptDecoder);
     }
-    const { scene, scenes } = await loader.parseAsync(await blob.arrayBuffer(), '');
+    const { scene, scenes, animations } = await loader.parseAsync(await blob.arrayBuffer(), '');
     const vacatedSeats = scenes.find(candidate => candidate !== scene && candidate.userData.viewerLayer === 'vacatedCrowdSeats');
     if (vacatedSeats) scene.add(vacatedSeats);
-    return scene;
+    return {scene, animations};
   } finally {
     for (const decoder of decoders) decoder.dispose();
   }
@@ -285,9 +285,9 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
-  let root;
+  let root, animations;
   try {
-    root = await loadScene(blob, extensions, renderer);
+    ({scene:root, animations} = await loadScene(blob, extensions, renderer));
   } catch (error) {
     renderer.dispose();
     renderer.forceContextLoss();
@@ -303,6 +303,11 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
   if (view?.crown) addCrownScaleFigures(root, view.crown.spawns);
   scene.add(root);
   root.updateMatrixWorld(true);
+  const crowdClip = animations.find(clip => clip.name === 'Faceoff arena crowd');
+  const crowdMixer = crowdClip ? new THREE.AnimationMixer(root) : null;
+  if (crowdMixer) crowdMixer.clipAction(crowdClip).play();
+  let crowdAnimation = Boolean(crowdClip);
+  let crowdFrameTime = null;
   const room = new RoomEnvironment();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const studio = pmrem.fromScene(room, .035);
@@ -437,15 +442,23 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       side.crossVectors(forward, worldUp).normalize();
       camera.position.addScaledVector(forward, step * (Number(held.has('w')) - Number(held.has('s'))));
       camera.position.addScaledVector(side, step * (Number(held.has('d')) - Number(held.has('a'))));
-      camera.position.y += step * (Number(held.has('e')) - Number(held.has('q')));
+      const up = held.has(' ') || held.has('e');
+      const down = held.has('control') || held.has('q');
+      camera.position.y += step * (Number(up) - Number(down));
       requestDraw();
     } else flightTime = 0;
     if (water && effects) {
       water.time.value = time / 1000;
       requestDraw();
     }
+    const animatingCrowd = crowdAnimation && visibleLayers.crowd;
+    if (animatingCrowd) {
+      crowdMixer.update(crowdFrameTime === null ? 0 : Math.min((time - crowdFrameTime) / 1000, .1));
+      crowdFrameTime = time;
+      requestDraw();
+    } else crowdFrameTime = null;
     renderer.render(scene, camera);
-    const active = effects || flying && held.size > 0;
+    const active = effects || animatingCrowd || flying && held.size > 0;
     if (!sampleStart) sampleStart = time;
     frames++;
     if (!active || !lastStats || time - lastStats >= 350) {
@@ -642,7 +655,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
         else {
           const {blob, extensions} = await loadCollision();
           if (ended) return;
-          model = await loadScene(blob, extensions, renderer);
+          ({scene:model} = await loadScene(blob, extensions, renderer));
         }
         colliderResources = sceneResources(model);
         if (ended) { disposeResources(colliderResources); return; }
@@ -678,7 +691,8 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
     hint: orbitHint,
     review: { profile:view?.profile, hasStart:Boolean(view?.camera), hasRoof:Boolean(roofPlane || roofs.length),
       survey:Object.entries(view?.survey ?? {}).map(([id, preset]) => [id, preset.label]), deepSix,
-      hasBoundary:Boolean(boundary), hasCollision:Boolean(loadCollision || embeddedBoxes.length), hasSub:hullMeshes.size>0, layersFound },
+      hasBoundary:Boolean(boundary), hasCollision:Boolean(loadCollision || embeddedBoxes.length), hasSub:hullMeshes.size>0,
+      hasCrowdAnimation:Boolean(crowdClip), layersFound },
     setPreset,
     resetCamera: () => setPreset(preset),
     toggleFlight,
@@ -728,6 +742,12 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       visibleLayers[layer] = enabled;
       refreshVisibility();
     },
+    setCrowdAnimation(enabled) {
+      crowdAnimation = Boolean(crowdMixer && enabled);
+      crowdFrameTime = null;
+      lastStats = 0;
+      requestDraw();
+    },
     setSubCutaway(enabled) {
       showSub = enabled;
       for (const material of [...hullMaterials, neonSub]) {
@@ -749,6 +769,7 @@ export async function createReviewScene(blob, extensions, label, view, onStatus,
       controls.dispose();
       clearSelection(false);
       cancelAnimationFrame(pendingFrame);
+      crowdMixer?.uncacheRoot(root);
       outline.geometry.dispose();
       outline.material.dispose();
       studio.dispose();
