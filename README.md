@@ -25,6 +25,12 @@ For models with sky domes, distant scenery, or enclosed interiors, a preview des
 
 For a map with its own interactive walkthrough, its private preview descriptor can use `{"viewerUrl":"https://preview-host.example.ts.net/path/"}`. The embedded frame includes the original walkthrough controls, and **Open walkthrough** opens the same view directly. Each collaborator needs access to the preview host. Update the walkthrough at its own host and push a checkpoint on the map branch. **Refresh** also reloads the selected walkthrough.
 
+## Map board
+
+**Map board** in the editor header opens `/board` on the signed-in site. Each collaborator drags every GunFight map into Primary, Secondary, Third and Fourth tiers, with Bulk maps and Map ideas below. The tabs at the top switch between each person's list and **Compare**, a heat map of where the lists agree. Only the signed-in person can change their own list. Anyone can add a map idea.
+
+The board reads `board/catalog.json`, `board/people.json` and `board/thumbs/<id>.webp` from the private repo's `main` branch. Each list saves to `board/lists/<github-login>.json` and shared ideas to `board/ideas.json` on the `map-board` branch, which the Worker creates from `main` on the first save. Saving needs the GitHub App's repository **Contents** permission set to **Read and write**.
+
 ## Website workflow
 
 The root files control the published editor. Cloudflare Workers Builds deploys the signed-in editor from `main`. The GitHub Pages link remains an entry point for GitHub sign-in.

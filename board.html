@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rank GunFight maps into tiers and compare collaborators' picks.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>GunFight Map Board</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./board.css">
+  <script type="module" src="./board.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" style="text-decoration:none"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>GunFight</strong><span>Map Board</span></div></a>
+    <div class="header-actions">
+      <div class="who" id="who" role="tablist" aria-label="Whose list"></div>
+      <button id="copy-list" class="button" hidden>Copy list</button>
+      <a class="button" href="./">Map editor</a>
+    </div>
+  </header>
+  <main class="board">
+    <div class="board-intro">
+      <h1 id="board-title">Map board</h1>
+      <p id="board-note" class="hint">Loading the map board from GitHub…</p>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </div>
+    <div id="zones"></div>
+    <section id="compare" hidden></section>
+  </main>
+  <dialog id="board-dialog"></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
