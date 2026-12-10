@@ -11,6 +11,21 @@ const profiles = {
     collision: 'assets/embassy/embassy_collision.glb',
     cutawayHeight: 5.8,
   },
+  crown: {
+    camera: {target: [0, 1, 0], orbit: [48, 60, 95]},
+    cutawayHeight: 13,
+    survey: {
+      plan: {label: 'Overhead lane plan', position: [0, 65, .01], target: [0, 0, 0]},
+      center: {label: 'Raised centre deck', position: [-15, 8.5, 9], target: [4, 2.6, 0]},
+      walkway: {label: 'Right-side walkway', position: [22, 10.6, -7], target: [-6, 2.6, -21.4]},
+      underpass: {label: 'Centre underpass', position: [0, 1.58, -8.25], target: [0, 1.4, 6.36]},
+      apron: {label: 'Aircraft apron', position: [-31, 8.7, -35.5], target: [-12, 1.6, -45]},
+      transitCases: {label: 'Transit-case cover', position: [-39, 3.25, -10.8], target: [-34.8, 1.15, -2.8]},
+      scale: {label: 'Centre deck scale', position: [-12, 4.8, 8.3], target: [-7.1, 3.65, 4]},
+      west: {label: 'West spawn', position: [-42, 3.5, -9.3], target: [-16, 2.3, -3]},
+      east: {label: 'East spawn', position: [42, 3.5, 9.3], target: [16, 2.3, 3]},
+    },
+  },
 };
 
 export function defaultReviewView(key) {
@@ -19,6 +34,18 @@ export function defaultReviewView(key) {
 
 export function reviewKey(filename) {
   return filename.toLowerCase().replace(/\.(?:map\.json|preview\.json|glb)$/, '').replaceAll(' ', '-').replace(/^deepsix$/, 'deep-six');
+}
+
+export function crownReviewData(gltf) {
+  const metadata = gltf.nodes?.find(node => node.extras?.gunfight?.mapId === 'crown')?.extras.gunfight;
+  if (!metadata) return null;
+  const point = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+  const {x, z} = metadata.bounds ?? {};
+  const bounds = [x, z].every(value => Number.isFinite(value) && value > 0) ? [[-x, 0, -z], [x, .08, z]] : undefined;
+  const spawns = Array.isArray(metadata.spawns) ? metadata.spawns.slice(0, 4).filter(point) : [];
+  const collision = Array.isArray(metadata.collision) ? metadata.collision.filter(box =>
+    point(box?.min) && point(box?.max) && box.min.every((value, i) => value < box.max[i])) : [];
+  return {bounds, spawns, collision};
 }
 
 const deepSixLighting = {
@@ -31,6 +58,11 @@ const deepSixLighting = {
 
 export function reviewLighting(profile) {
   if (profile === 'deep-six') return deepSixLighting;
+  if (profile === 'crown') return {
+    studio: ['Source preview', '#e6e8dc', '#6e6a5c', '#ffe8c8', 1],
+    inspection: ['Bright inspection', '#ecf4ed', '#828570', '#fff2dc', 1.25],
+    low: ['Low light'],
+  };
   const settings = {studio: ['Studio'], low: ['Low light']};
   if (profile === 'embassy') settings.gala = ['Gala Gold', '#e8cd9b', '#69533b', '#ffd08a', 1.12];
   return settings;
