@@ -15,6 +15,14 @@ The [private GunFight-Maps repository](https://github.com/AfterHoursStudiosOffic
 
 After connecting, use the **Map** dropdown to switch between maps. For a map named `maps/map-a.map.json`, have Codex push checkpoints to `map-draft/map-a`. The dropdown shows that branch as the working draft for Map A while it exists. Use a different branch for each map. Merged maps also appear in the dropdown, and an open map checks for pushed updates every 25 seconds while its tab is visible. Local canvas edits are kept when a new GitHub revision arrives. GitHub commits provide the preview history.
 
+### Detailed 3D maps
+
+Use **Open GLB** to preview a local model, or publish a self-contained `maps/<map-slug>.glb` to the private repository. A matching `map-draft/<map-slug>` branch updates the 3D preview before merge. When an existing GLB is already in the repository, `maps/<map-slug>.preview.json` can point to it in the same branch, for example `{"model":"game-files/map-a/godot/assets/maps/map-a.glb"}`. Keep the original Godot scene, scripts, lighting configuration, and other assets intact.
+
+The 3D view shows the geometry and textures exported into the GLB. It provides orbit, pan, zoom and keyboard free fly for review. Make edits in Codex or Godot, then push the updated GLB. Models downloaded through the GitHub Contents API must be under 100 MB and self-contained. If an original uses Git LFS or exceeds the limit, publish a smaller GLB preview alongside it. A map with both a GLB preview and a 2D plan appears once in the shared dropdown, with the 3D preview first.
+
+For a map with its own interactive walkthrough, its private preview descriptor can use `{"viewerUrl":"https://preview-host.example.ts.net/path/"}`. The embedded frame includes the original walkthrough controls, and **Open walkthrough** opens the same view directly. Each collaborator needs access to the preview host. Update the walkthrough at its own host and push a checkpoint on the map branch. **Refresh** also reloads the selected walkthrough.
+
 ## Website workflow
 
 The root files control the published editor. Use a GitHub branch or fork and submit a pull request. Contributors who need direct branch writes should be invited to this repository separately.

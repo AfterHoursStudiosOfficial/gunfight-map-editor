@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Build and review original GunFight levels.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>GunFight Map Editor</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -16,6 +16,8 @@
     <div class="header-actions">
       <button id="new-map" class="button">New map</button>
       <button id="import-map" class="button">Import JSON</button>
+      <button id="import-model" class="button">Open GLB</button>
+      <button id="return-2d" class="button" hidden>Return to 2D</button>
       <button id="save-map" class="button primary">Save draft</button>
     </div>
   </header>
@@ -53,12 +55,16 @@
           <button id="undo" class="button compact" title="Undo">Undo</button>
           <button id="redo" class="button compact" title="Redo">Redo</button>
           <button id="export-map" class="button compact">Export JSON</button>
+          <button id="fly-mode" class="button compact" aria-pressed="false" hidden>Free fly</button>
+          <button id="fullscreen-model" class="button compact" hidden>Full screen</button>
+          <a id="open-walkthrough" class="button compact" target="_blank" rel="noopener noreferrer" hidden>Open walkthrough ↗</a>
         </div>
       </div>
       <div class="canvas-wrap" id="canvas-wrap">
-        <div class="canvas-corner"><span class="dot"></span> Top view</div>
+        <div class="canvas-corner"><span class="dot"></span> <span id="view-label">Top view</span></div>
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top-down editable map. Tools and object controls are also available in the side panels."></svg>
-        <div class="canvas-zoom">
+        <div id="model-viewport" hidden></div>
+        <div class="canvas-zoom" id="canvas-zoom">
           <button id="zoom-out" class="button icon" aria-label="Zoom out">−</button>
           <button id="fit" class="button compact">Fit</button>
           <button id="zoom-in" class="button icon" aria-label="Zoom in">+</button>
@@ -66,7 +72,7 @@
       </div>
       <div class="canvas-footer">
         <span id="canvas-status" role="status"></span>
-        <label><input type="checkbox" id="snap" checked> Snap to grid</label>
+        <label id="snap-control"><input type="checkbox" id="snap" checked> Snap to grid</label>
       </div>
     </section>
     <aside class="inspector" aria-label="Map properties">
@@ -88,5 +94,6 @@
   </main>
   <dialog id="dialog"><form id="dialog-form"><div class="section-heading"><h2 id="dialog-title"></h2><button type="button" id="dialog-close" class="button icon" aria-label="Close">×</button></div><div id="dialog-body"></div><div id="dialog-actions" class="dialog-actions"></div></form></dialog>
   <input type="file" id="file-input" accept=".json,application/json" hidden>
+  <input type="file" id="model-input" accept=".glb,model/gltf-binary" hidden>
 </body>
 </html>

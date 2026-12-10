@@ -19,7 +19,22 @@ export function sessionLibrary() {
     load: ({ file, ref, commit }, signal) => {
       const params = new URLSearchParams({ file, ref });
       if (commit) params.set('commit', commit);
-      return request('/api/map?' + params, { signal });
+      return (async () => {
+        const response = await fetch('/api/map?' + params, { cache: 'no-store', signal });
+        if (response.ok && response.headers.get('Content-Type') === 'model/gltf-binary') {
+          return {
+            format: 'glb', file: response.headers.get('X-Gunfight-Map'),
+            revision: response.headers.get('X-Gunfight-Revision'), response,
+          };
+        }
+        const result = await response.json();
+        if (!response.ok) {
+          const error = new Error(result.error || 'This map could not be loaded.');
+          error.status = response.status;
+          throw error;
+        }
+        return result;
+      })();
     },
     signOut: () => request('/api/logout', { method: 'POST' }),
   };

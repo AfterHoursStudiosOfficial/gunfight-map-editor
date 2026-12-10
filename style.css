@@ -1,4 +1,5 @@
 :root{color-scheme:dark;--bg:#101416;--panel:#171d20;--line:#30393d;--text:#edf1ef;--muted:#a4b0b3;--accent:#c4ed83;--grid:#36454a;--canvas:#202b30;--danger:#ffaeae;font:16px/1.4 system-ui,sans-serif}
+[hidden]{display:none!important}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text)}
 button,input,textarea{font:inherit}
@@ -54,6 +55,9 @@ a{color:inherit}
 .canvas-header h1{margin:0;line-height:1.1;font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;overflow-wrap:anywhere}
 .canvas-wrap{position:relative;flex:1;min-height:490px;margin:0 16px;background:#131d20;border:1px solid #37464b;border-radius:10px;overflow:hidden}
 #canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#model-viewport,#model-viewport model-viewer,#model-viewport iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#model-viewport{background:radial-gradient(ellipse at center,#35464a,#172226)}
+.canvas-actions a{text-decoration:none}
 #canvas[data-tool=select]{cursor:default}
 #canvas[data-tool=pan]{cursor:grab}
 #canvas[data-tool=pan]:active{cursor:grabbing}

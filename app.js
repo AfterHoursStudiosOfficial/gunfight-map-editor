@@ -1,6 +1,7 @@
 import { blankMap, clamp, exampleMap, round, serialize, slug, types, validateMap } from './model.js';
-import { fileUrl, isMapFilename, isRepositoryToken, privateLibrary, repo } from './github.js';
+import { fileUrl, isMapFilename, isRepositoryToken, mapKey, privateLibrary, repo } from './github.js';
 import { sessionLibrary, signInSite } from './sign-in.js';
+import { createGlbViewer, createWalkthrough } from './viewer-3d.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -15,6 +16,7 @@ const previous = [];
 const next = [];
 let map = blankMap();
 let origin = null;
+let spatial = null;
 let edited = false;
 let activeTool = 'select';
 let selectedId = null;
@@ -28,6 +30,8 @@ let mapChoices = [];
 let mapLoad = 0;
 let manualLoad = null;
 const requestedMap = new URL(location.href).searchParams.get('map');
+const activeSource = () => spatial?.source ?? origin;
+const choiceKey = () => mapKey(activeSource()?.file ?? '');
 
 try {
   const draft = JSON.parse(localStorage.getItem(storageKey));
@@ -83,6 +87,8 @@ function openMap(newMap, source = null) {
   if (edited && !window.confirm('Replace the current browser draft? Export it first if you need to keep a copy.')) return false;
   const validated = validateMap(newMap);
   mapLoad += 1;
+  spatial?.viewer.dispose();
+  spatial = null;
   map = validated;
   origin = source;
   edited = false;
@@ -93,6 +99,25 @@ function openMap(newMap, source = null) {
   remember();
   render();
   return true;
+}
+
+async function showModel(blob, title, source, generation) {
+  const viewer = await createGlbViewer(blob, title, (message) => {
+    if (spatial?.viewer === viewer) setStatus(message);
+  });
+  if (generation !== mapLoad) {
+    viewer.dispose();
+    return false;
+  }
+  showSpatial(viewer, title, source);
+  return true;
+}
+
+function showSpatial(viewer, title, source) {
+  spatial?.viewer.dispose();
+  spatial = { title, source, viewer };
+  $('model-viewport').replaceChildren(viewer.element);
+  render();
 }
 
 function record(before) {
@@ -210,9 +235,35 @@ function field(label, value, type, change) {
 }
 
 function render() {
-  $('map-title').textContent = map.name;
-  $('map-source').textContent = origin?.ref?.startsWith('map-draft/') ? 'Working draft' : origin ? 'Shared map' : 'Local draft';
-  $('map-select').value = mapChoices.some((choice) => choice.file === origin?.file) ? origin.file : '';
+  const source = activeSource();
+  $('map-title').textContent = spatial?.title ?? map.name;
+  $('map-source').textContent = source?.ref?.startsWith('map-draft/') ? 'Working draft' : source ? 'Shared map' : 'Local preview';
+  $('map-select').value = mapChoices.some((choice) => choice.key === choiceKey()) ? choiceKey() : '';
+  $('model-viewport').hidden = !spatial;
+  $('return-2d').hidden = !spatial;
+  $('fly-mode').hidden = !spatial?.viewer.toggleFlight;
+  $('fly-mode').setAttribute('aria-pressed', 'false');
+  $('fullscreen-model').hidden = !spatial;
+  const walkthrough = $('open-walkthrough');
+  walkthrough.hidden = !spatial?.viewer.url;
+  if (spatial?.viewer.url) walkthrough.href = spatial.viewer.url;
+  else walkthrough.removeAttribute('href');
+  canvas.style.display = spatial ? 'none' : '';
+  $('view-label').textContent = spatial ? '3D view' : 'Top view';
+  $('canvas-zoom').hidden = Boolean(spatial);
+  $('snap-control').hidden = Boolean(spatial);
+  for (const id of ['save-map', 'export-map', 'name', 'width', 'height', 'description']) $(id).disabled = Boolean(spatial);
+  if (spatial) {
+    $('undo').disabled = true;
+    $('redo').disabled = true;
+    $('tools').hidden = true;
+    $('objects').replaceChildren();
+    $('object-count').textContent = '';
+    $('selection').replaceChildren(element('p', 'Edit the original 3D map in Codex or Godot and push a new GLB to update this preview.', 'hint'));
+    setStatus(spatial.viewer.url ? 'Use the walkthrough’s controls to inspect the map.' : 'Loading the 3D model…');
+    return;
+  }
+  $('tools').hidden = false;
   $('name').value = map.name;
   $('width').value = map.width;
   $('height').value = map.height;
@@ -395,15 +446,16 @@ async function refreshRepo() {
     const select = $('map-select');
     const choices = [new Option(items.length ? 'Choose a map' : 'No maps available', '')];
     for (const item of items) {
-      const label = item.file.replace(/\.map\.json$/, '').replaceAll('-', ' ');
-      choices.push(new Option(label + (item.ref === 'main' ? '' : ' (working draft)'), item.file));
+      const label = item.key.replaceAll('-', ' ');
+      choices.push(new Option(label + (item.ref === 'main' ? '' : ' (working draft)'), item.key));
     }
     select.replaceChildren(...choices);
     select.disabled = !items.length;
-    select.value = items.some((choice) => choice.file === origin?.file) ? origin.file : '';
-    const current = items.find((item) => item.file === origin?.file);
-    if (!current || ((origin.ref ?? 'main') === current.ref && (origin.revision ?? origin.sha) === current.revision)) return;
-    if (edited || gesture) {
+    select.value = items.some((choice) => choice.key === choiceKey()) ? choiceKey() : '';
+    const source = activeSource();
+    const current = source && items.find((item) => item.key === choiceKey());
+    if (!current || ((source.ref ?? 'main') === current.ref && (source.revision ?? source.sha) === current.revision)) return;
+    if (!spatial && (edited || gesture)) {
       $('repo-state').textContent = 'New GitHub revision available. Your draft is still open.';
     } else {
       await loadSharedMap(current, true);
@@ -425,12 +477,30 @@ async function loadSharedMap(choice, quiet = false) {
   try {
     if (!connectedLibrary) return;
     const signal = access.signal;
-    const { map: incoming, revision } = await connectedLibrary.load(choice, signal);
-    if (signal.aborted || currentLoad !== mapLoad || (quiet && (edited || gesture || origin?.file !== choice.file))) return;
-    if (openMap(incoming, { file: choice.file, ref: choice.ref, revision })) {
+    const result = await connectedLibrary.load(choice, signal);
+    const superseded = () => signal.aborted || currentLoad !== mapLoad ||
+      (quiet && ((!spatial && (edited || gesture)) || choiceKey() !== choice.key));
+    if (superseded()) {
+      await result.response?.body?.cancel();
+      return;
+    }
+    const source = { file: result.file, ref: choice.ref, revision: result.revision ?? choice.revision };
+    let opened;
+    if (result.format === 'walkthrough') {
+      showSpatial(createWalkthrough(result.url, choice.key.replaceAll('-', ' ')), choice.key.replaceAll('-', ' '), source);
+      opened = true;
+    } else if (result.format === 'glb') {
+      setStatus('Downloading 3D model…');
+      const blob = await result.response.blob();
+      if (superseded()) return;
+      opened = await showModel(blob, choice.key.replaceAll('-', ' '), source, currentLoad);
+    } else {
+      opened = openMap(result.map, source);
+    }
+    if (opened) {
       const latest = $('latest-map');
       latest.textContent = 'View current map on GitHub ↗';
-      latest.href = fileUrl(choice.file, choice.ref);
+      latest.href = fileUrl(result.file, choice.ref);
       latest.hidden = false;
       if (quiet) setStatus('Loaded the latest GitHub revision.');
     }
@@ -438,7 +508,7 @@ async function loadSharedMap(choice, quiet = false) {
     if (currentLoad === mapLoad && error.name !== 'AbortError') setStatus(error.message);
   } finally {
     if (manualLoad === currentLoad) manualLoad = null;
-    if (manualLoad === null) $('map-select').value = mapChoices.some((item) => item.file === origin?.file) ? origin.file : '';
+    if (manualLoad === null) $('map-select').value = mapChoices.some((item) => item.key === choiceKey()) ? choiceKey() : '';
   }
 }
 
@@ -469,18 +539,19 @@ async function useLibrary(library) {
   $('connect-github').textContent = 'Refresh';
   $('disconnect-github').hidden = false;
   await refreshRepo();
-  const requested = mapChoices.find((item) => item.file === requestedMap);
-  if (requested && !edited && origin?.file !== requestedMap) await loadSharedMap(requested);
+  const requested = mapChoices.find((item) => item.key === mapKey(requestedMap ?? ''));
+  if (requested && !edited && choiceKey() !== requested.key) await loadSharedMap(requested);
 }
 
 function connectGithub() {
   if (connectedLibrary) {
+    spatial?.viewer.reload?.();
     void refreshRepo();
     return;
   }
   if (session || signInSite) {
     const url = new URL('/login', session ? location.origin : signInSite);
-    const file = origin?.file ?? requestedMap;
+    const file = activeSource()?.file ?? requestedMap;
     if (isMapFilename(file ?? '')) url.searchParams.set('map', file);
     location.assign(url);
     return;
@@ -531,13 +602,37 @@ $('tools').append(...Object.entries(modes).map(([mode, config]) => makeTool(mode
 $('new-map').addEventListener('click', () => openMap(blankMap()));
 $('load-example').addEventListener('click', () => openMap(exampleMap()));
 $('import-map').addEventListener('click', importMap);
+$('import-model').addEventListener('click', () => $('model-input').click());
+$('fly-mode').addEventListener('click', () => {
+  const button = $('fly-mode');
+  const enabled = spatial?.viewer.toggleFlight?.(button.getAttribute('aria-pressed') !== 'true');
+  button.setAttribute('aria-pressed', String(Boolean(enabled)));
+});
+$('fullscreen-model').addEventListener('click', () => {
+  $('canvas-wrap').requestFullscreen().catch(() => setStatus('Full screen is unavailable in this browser.'));
+});
+$('return-2d').addEventListener('click', () => {
+  mapLoad += 1;
+  spatial?.viewer.dispose();
+  spatial = null;
+  render();
+});
 $('save-map').addEventListener('click', saveMap);
 $('export-map').addEventListener('click', exportMap);
 $('connect-github').addEventListener('click', connectGithub);
 $('disconnect-github').addEventListener('click', disconnectGithub);
 $('map-select').addEventListener('change', (event) => {
-  const choice = mapChoices.find((item) => item.file === event.target.value);
+  const choice = mapChoices.find((item) => item.key === event.target.value);
   if (choice) void loadSharedMap(choice);
+});
+
+$('model-input').addEventListener('change', async (event) => {
+  const blob = event.target.files[0];
+  event.target.value = '';
+  if (!blob) return;
+  const generation = ++mapLoad;
+  try { await showModel(blob, mapKey(blob.name).replaceAll('-', ' '), null, generation); }
+  catch (error) { if (generation === mapLoad) setStatus(error.message); }
 });
 $('undo').addEventListener('click', () => goHistory(previous, next));
 $('redo').addEventListener('click', () => goHistory(next, previous));
@@ -570,7 +665,7 @@ for (const key of ['name', 'width', 'height', 'description']) {
   }));
 }
 document.addEventListener('keydown', (event) => {
-  if (dialog.open || event.target.matches('input, textarea')) return;
+  if (spatial || dialog.open || event.target.matches('input, textarea, select')) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault();
     if (event.shiftKey) goHistory(next, previous); else goHistory(previous, next);

@@ -1,4 +1,4 @@
-import { isMapFilename, privateLibrary } from '../github.js';
+import { isMapFilename, mapKey, privateLibrary } from '../github.js';
 
 const pages = 'https://afterhoursstudiosofficial.github.io/gunfight-map-editor/';
 const github = 'https://github.com';
@@ -14,12 +14,13 @@ const assets = new Map([
   ['/model.js', ['model.js', 'text/javascript; charset=utf-8']],
   ['/github.js', ['github.js', 'text/javascript; charset=utf-8']],
   ['/sign-in.js', ['sign-in.js', 'text/javascript; charset=utf-8']],
+  ['/viewer-3d.js', ['viewer-3d.js', 'text/javascript; charset=utf-8']],
 ]);
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const headers = {
   'Cache-Control': 'private, no-store',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@google/model-viewer@4.1.0/dist/model-viewer.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src https://*.ts.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
 };
@@ -161,10 +162,19 @@ async function route(request, env) {
   const ref = url.searchParams.get('ref');
   const commit = url.searchParams.get('commit');
   if (!isMapFilename(file) ||
-      !(ref === 'main' && commit === null || ref === 'map-draft/' + file.replace(/\.map\.json$/, '') && gitSha.test(commit ?? ''))) {
+      !(ref === 'main' && commit === null || ref === 'map-draft/' + mapKey(file) && gitSha.test(commit ?? ''))) {
     return json({ error: 'Choose a map from the shared dropdown.' }, 400);
   }
-  return json(await library.load({ file, ref, commit }));
+  const result = await library.load({ file, ref, commit });
+  if (result.format === 'glb') {
+    return new Response(result.response.body, { headers: {
+      ...headers,
+      'Content-Type': 'model/gltf-binary',
+      'X-Gunfight-Map': result.file,
+      'X-Gunfight-Revision': result.revision ?? '',
+    } });
+  }
+  return json(result);
 }
 
 export default {
