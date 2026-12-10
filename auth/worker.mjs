@@ -119,8 +119,11 @@ async function finishSignIn(request, url, env) {
   try {
     const repo = await privateLibrary(token).verify();
     if (String(repo.id) !== repositoryId || !repo.private) return redirect('/?auth=access', [expired]);
-  } catch {
-    return redirect('/?auth=access', [expired]);
+  } catch (error) {
+    const status = [401, 403, 404].includes(error.cause) ? error.cause : 'unavailable';
+    console.warn('GitHub map repository check failed', { status });
+    const reason = status === 403 || status === 404 ? 'access' : 'verify';
+    return redirect('/?auth=' + reason, [expired]);
   }
   const session = await seal(env, sessionCookie, { token }, Math.min(expires, 28800));
   return redirect(login.file ? '/?map=' + encodeURIComponent(login.file) : '/', [expired, session]);
