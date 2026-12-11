@@ -1,12 +1,18 @@
 import { defaultReviewView, embeddedReviewData } from './review-profile.js';
 
-const maximumBytes = 100_000_000;
+const sharedMaximumBytes = 100_000_000;
+const localMaximumBytes = 500_000_000;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-export async function validateGlb(blob) {
-  if (blob.size < 20 || blob.size > maximumBytes) {
-    throw new Error('Choose a GLB preview under 100 MB.');
+export async function validateGlb(blob, { local = false } = {}) {
+  if (blob.size > (local ? localMaximumBytes : sharedMaximumBytes)) {
+    throw new Error(local
+      ? 'This GLB exceeds the 500 MB local preview limit. Export a smaller GLB.'
+      : 'This GLB exceeds the 100 MB shared preview limit. Use Open GLB to view a local copy.');
+  }
+  if (blob.size < 20) {
+    throw new Error('This file is too short to be a complete GLB 2.0 model.');
   }
   const head = new DataView(await blob.slice(0, 20).arrayBuffer());
   const length = head.getUint32(12, true);
@@ -53,8 +59,8 @@ export async function prepareGlb(blob, view, gltf) {
   return new Blob([header.buffer, json, padding, binary], { type: 'model/gltf-binary' });
 }
 
-export async function createGlbViewer(blob, label, onStatus, view, onSelection, onStats, getCollision) {
-  const document = await validateGlb(blob);
+export async function createGlbViewer(blob, label, onStatus, view, onSelection, onStats, getCollision, options) {
+  const document = await validateGlb(blob, options);
   const crown = embeddedReviewData(document, 'crown');
   if (crown) view = {...defaultReviewView('crown'), ...view, profile:'crown', bounds:crown.bounds ?? view?.bounds,
     collisionBoxes:crown.collision, crown};

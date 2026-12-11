@@ -17,7 +17,7 @@ After connecting, use the **Map** dropdown to switch between maps. For a model n
 
 ### Detailed 3D maps
 
-Use **Open GLB** to preview a local model, or publish a self-contained `maps/<map-slug>.glb` to the private repository. A matching `map-draft/<map-slug>` branch updates the 3D preview before merge. When an existing GLB is already in the repository, `maps/<map-slug>.preview.json` can point to it in the same branch, for example `{"model":"game-files/map-a/godot/assets/maps/map-a.glb"}`. Keep the original Godot scene, scripts, lighting configuration, and other assets intact.
+Use **Open GLB** to preview a self-contained model up to 500 MB directly from your device, or publish a self-contained `maps/<map-slug>.glb` to the private repository. A matching `map-draft/<map-slug>` branch updates the 3D preview before merge. When an existing GLB is already in the repository, `maps/<map-slug>.preview.json` can point to it in the same branch, for example `{"model":"game-files/map-a/godot/assets/maps/map-a.glb"}`. Keep the original Godot scene, scripts, lighting configuration, and other assets intact.
 
 The 3D view shows the geometry and textures exported into the GLB. Orbit, pan, zoom or use keyboard free fly. Click a mesh or named object to outline, inspect, or isolate it. For some merged meshes, the viewer selects the connected surface at the click. Lighting, wireframe and roof controls affect the preview. Make edits in Codex or Godot, then push the updated GLB. Models downloaded through the GitHub Contents API must be under 100 MB and self-contained. If an original uses Git LFS or exceeds the limit, publish a smaller GLB preview alongside it. The library lists 3D model previews and interactive walkthroughs.
 

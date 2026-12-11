@@ -138,7 +138,7 @@ async function showModel(blob, title, source, generation, viewSettings, getColli
     if (spatial?.viewer === viewer) showReviewSelection(name);
   }, (stats) => {
     if (spatial?.viewer === viewer) renderReviewStats(stats);
-  }, getCollision);
+  }, getCollision, { local: !source });
   if (generation !== mapLoad) {
     viewer.dispose();
     return false;
