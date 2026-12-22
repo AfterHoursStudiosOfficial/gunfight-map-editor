@@ -417,7 +417,7 @@ window.addEventListener('pointercancel', endDrag);
 
 function buildItems() {
   items = new Map();
-  const count = (n, fallback) => Math.max(1, Math.min(8, Math.floor(Number(n)) || fallback));
+  const count = (n, fallback) => Math.max(1, Math.min(16, Math.floor(Number(n)) || fallback));
   for (const m of data.catalog?.maps ?? []) items.set(m.id, { ...m, pics: count(m.pics, 1), idea: false });
   for (const idea of data.ideas ?? []) items.set(idea.id, { id: idea.id, name: idea.name, fx: idea.special, special: true, blurb: idea.blurb, by: idea.by, image: idea.image === true, pics: count(idea.pics, 1), where: 'idea', idea: true });
 }
